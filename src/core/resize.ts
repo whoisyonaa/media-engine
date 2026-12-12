@@ -1,0 +1,217 @@
+import { Menu, setIcon } from "obsidian";
+import { t } from "../i18n";
+import type { BlockRef } from "./blockEditor";
+import { clamp, setOption } from "./media";
+import type { Align, CommonSettings } from "../settings";
+
+/** "400" -> "400px", "50%" stays, anything odd -> fallback. */
+export function cssWidth(value: string | undefined, fallback: string): string {
+  const v = (value ?? "").trim();
+  if (!v) return fallback;
+  if (/^\d+(\.\d+)?$/.test(v)) return `${v}px`;
+  if (/^\d+(\.\d+)?(px|%|em|rem|vw)$/.test(v)) return v;
+  return fallback;
+}
+
+export function parseAlign(value: string | undefined, fallback: Align): Align {
+  const v = (value ?? "").trim().toLowerCase();
+  return v === "left" || v === "center" || v === "right" ? v : fallback;
+}
+
+/** Saves one option of a block into its code. */
+export function persistToBlock(block: BlockRef): (key: "width" | "align", value: string | null) => void {
+  return (key, value) => void block.edit((inner) => setOption(inner, key, value));
+}
+
+/**
+ * A small round button. It is a div, not a <button>, so themes that restyle every
+ * button (borders, shadows, hover shifts) cannot spoil it.
+ */
+export function iconButton(parent: HTMLElement, cls: string, icon: string, label: string, onClick: () => void): HTMLElement {
+  const el = parent.createDiv({ cls: `me-icon-btn ${cls}`, attr: { role: "button", tabindex: "0", "aria-label": label } });
+  setIcon(el, icon);
+  el.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  el.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onClick();
+    }
+  });
+  el.addEventListener("pointerdown", (event) => event.stopPropagation());
+  return el;
+}
+
+export interface ResizableOptions {
+  wrapper: HTMLElement;
+  common: CommonSettings;
+  width: string;
+  align: Align;
+  minWidth?: number;
+  /** Writes a changed width or alignment back to where it is stored. `null` means "back to default". */
+  persist: (key: "width" | "align", value: string | null) => void;
+  /** Extra right-click menu entries of the module. */
+  menu?: (menu: Menu) => void;
+  /** Extra buttons for the hover toolbar, placed before the alignment buttons. */
+  toolbar?: (bar: HTMLElement) => void;
+  /** Replaces the default "reset size and alignment" action. */
+  reset?: () => void;
+  /** Called while the size changes, so the module can react (e.g. recompute columns). */
+  onResize?: () => void;
+  /** Show the corner drag handle. Default: true. */
+  handle?: boolean;
+}
+
+/**
+ * Gives a block what Image Converter gives an image: a corner handle, Alt + wheel scaling,
+ * a right-click menu with presets, and a hover toolbar with alignment buttons.
+ */
+export function makeResizable(o: ResizableOptions): void {
+  const { wrapper } = o;
+  const min = o.minWidth ?? 120;
+  let width = o.width;
+  let align = o.align;
+
+  wrapper.addClass("me-block");
+  wrapper.dataset.align = align;
+  wrapper.style.width = width;
+  // Stops Live Preview from switching the block to source mode on every click.
+  wrapper.addEventListener("mousedown", (event) => event.stopPropagation());
+
+  const maxWidth = () => wrapper.parentElement?.clientWidth || wrapper.getBoundingClientRect().width;
+  const toValue = (px: number) => (px >= maxWidth() - 2 ? "100%" : `${Math.round(px)}px`);
+
+  const apply = (value: string) => {
+    width = value;
+    wrapper.style.width = value;
+    o.onResize?.();
+  };
+  const setWidth = (value: string) => {
+    apply(value);
+    o.persist("width", value);
+  };
+
+  // ---- hover toolbar: alignment + more
+  const bar = wrapper.createDiv({ cls: "me-toolbar" });
+  o.toolbar?.(bar);
+  const alignButtons = new Map<Align, HTMLElement>();
+  const setAlign = (value: Align) => {
+    align = value;
+    wrapper.dataset.align = value;
+    alignButtons.forEach((button, key) => button.toggleClass("is-active", key === value));
+    o.persist("align", value);
+  };
+  const aligns: [Align, string, string][] = [
+    ["left", "align-left", t("menu.alignLeft")],
+    ["center", "align-center", t("menu.alignCenter")],
+    ["right", "align-right", t("menu.alignRight")],
+  ];
+  for (const [value, icon, label] of aligns) {
+    const button = iconButton(bar, "me-toolbar-btn", icon, label, () => setAlign(value));
+    button.toggleClass("is-active", align === value);
+    alignButtons.set(value, button);
+  }
+
+  const buildMenu = (): Menu => {
+    const menu = new Menu();
+    for (const percent of [25, 50, 75, 100]) {
+      menu.addItem((item) =>
+        item
+          .setTitle(t("menu.width", { n: percent }))
+          .setIcon("move-horizontal")
+          .setChecked(width === `${percent}%`)
+          .onClick(() => setWidth(`${percent}%`)),
+      );
+    }
+    menu.addSeparator();
+    for (const [value, icon, label] of aligns) {
+      menu.addItem((item) =>
+        item
+          .setTitle(label)
+          .setIcon(icon)
+          .setChecked(align === value)
+          .onClick(() => setAlign(value)),
+      );
+    }
+    if (o.menu) {
+      menu.addSeparator();
+      o.menu(menu);
+    }
+    menu.addSeparator();
+    menu.addItem((item) =>
+      item
+        .setTitle(t("menu.reset"))
+        .setIcon("rotate-ccw")
+        .onClick(() => {
+          if (o.reset) o.reset();
+          else {
+            o.persist("width", null);
+            o.persist("align", null);
+          }
+        }),
+    );
+    return menu;
+  };
+
+  const more = iconButton(bar, "me-toolbar-btn", "more-horizontal", t("block.more"), () => {
+    const rect = more.getBoundingClientRect();
+    buildMenu().showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+  });
+
+  wrapper.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    buildMenu().showAtMouseEvent(event);
+  });
+
+  // ---- corner drag handle
+  if (o.handle !== false) {
+    const handle = wrapper.createDiv({ cls: "me-handle", attr: { "aria-label": t("block.drag") } });
+    handle.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      handle.setPointerCapture(event.pointerId);
+      const startX = event.clientX;
+      const startWidth = wrapper.getBoundingClientRect().width;
+      const limit = maxWidth();
+      // A centred block grows on both sides, so the handle needs to move at half speed.
+      const factor = (align === "center" ? 2 : 1) * (align === "right" ? -1 : 1);
+      let current = startWidth;
+
+      const move = (e: PointerEvent) => {
+        current = clamp(startWidth + (e.clientX - startX) * factor, min, limit);
+        wrapper.style.width = `${current}px`;
+        o.onResize?.();
+      };
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
+        setWidth(toValue(current));
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+      handle.addEventListener("pointercancel", up);
+    });
+  }
+
+  // ---- Alt + wheel
+  let timer = 0;
+  wrapper.addEventListener(
+    "wheel",
+    (event) => {
+      if (!o.common.wheelResize || !event.altKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const step = (event.deltaY || event.deltaX) < 0 ? 1.06 : 1 / 1.06;
+      const next = clamp(wrapper.getBoundingClientRect().width * step, min, maxWidth());
+      wrapper.style.width = `${next}px`;
+      o.onResize?.();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setWidth(toValue(next)), 450);
+    },
+    { passive: false },
+  );
+}

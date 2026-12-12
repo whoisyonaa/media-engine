@@ -1,0 +1,19 @@
+{
+  "name": "media-engine",
+  "version": "1.1.0",
+  "description": "Modular media toolkit for Obsidian: image filter, moodboards, carousels, video embeds and note banners.",
+  "main": "main.js",
+  "private": true,
+  "author": "whoisyona",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc --noEmit && node esbuild.config.mjs production"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "obsidian": "latest",
+    "typescript": "^5.9.0"
+  }
+}

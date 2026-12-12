@@ -1,0 +1,582 @@
+/* ==========================================================================
+   Media Engine
+   ========================================================================== */
+
+/* ---------- shared block frame (moodboard, carousel, video) ---------- */
+
+.me-block {
+  position: relative;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-top: var(--size-4-2, 8px);
+  margin-bottom: var(--size-4-2, 8px);
+}
+.me-block[data-align="center"] { margin-left: auto; margin-right: auto; }
+.me-block[data-align="left"] { margin-right: auto; }
+.me-block[data-align="right"] { margin-left: auto; }
+
+/* Live Preview draws a frame around the whole widget. For our blocks it only looks crooked,
+   because the block itself can be narrower than the widget. */
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.me-block) {
+  padding: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background: transparent !important;
+}
+
+/* Round buttons. Plain divs, so theme styles for <button> cannot add rings or shifts. */
+.me-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  user-select: none;
+  transform: none;
+}
+.me-icon-btn svg { width: 16px; height: 16px; pointer-events: none; }
+
+.me-toolbar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.me-block:hover > .me-toolbar,
+.me-block:focus-within > .me-toolbar { opacity: 1; }
+.me-toolbar-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.me-toolbar-btn:hover { background: rgba(255, 255, 255, 0.18); }
+.me-toolbar-btn.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent, #fff);
+}
+.me-toolbar-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.me-handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--interactive-accent);
+  border: 2px solid var(--background-primary);
+  box-sizing: border-box;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: 6;
+  touch-action: none;
+}
+.me-block[data-align="right"] > .me-handle {
+  right: auto;
+  left: -5px;
+  cursor: nesw-resize;
+}
+.me-block:hover > .me-handle,
+.me-handle:active { opacity: 0.95; }
+@media (hover: none) {
+  .me-handle { opacity: 0.7; }
+  .me-toolbar { opacity: 1; }
+}
+
+.me-empty,
+.me-missing {
+  padding: var(--size-4-4, 16px);
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: var(--radius-m, 8px);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small, 13px);
+  text-align: center;
+}
+
+/* ---------- moodboard ---------- */
+
+.me-moodboard { width: 100%; }
+
+.me-mood-grid {
+  --me-cols: 3;
+  --me-gap: 8px;
+  --me-radius: 8px;
+}
+.me-mood-grid.is-masonry {
+  column-count: var(--me-cols);
+  column-gap: var(--me-gap);
+}
+.me-mood-grid.is-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--me-cols), minmax(0, 1fr));
+  gap: var(--me-gap);
+}
+
+.me-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--me-radius);
+  background: var(--background-secondary);
+  break-inside: avoid;
+}
+.is-masonry > .me-tile { margin-bottom: var(--me-gap); }
+.is-grid > .me-tile { aspect-ratio: 1 / 1; }
+
+.me-tile img,
+.me-tile video {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+}
+.is-grid > .me-tile img,
+.is-grid > .me-tile video {
+  height: 100%;
+  object-fit: cover;
+}
+.me-tile.is-clickable { cursor: zoom-in; }
+.me-tile.is-clickable img { transition: filter 0.2s ease; }
+.me-tile.is-clickable:hover img { filter: brightness(1.08); }
+
+.me-tile.is-color {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  min-height: 90px;
+  padding: 8px 10px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller, 12px);
+}
+.is-masonry > .me-tile.is-color { aspect-ratio: 4 / 3; }
+
+.me-tile.is-note {
+  padding: 12px 14px;
+  font-size: var(--font-ui-small, 13px);
+  line-height: 1.45;
+  background: var(--background-modifier-hover);
+  border-left: 3px solid var(--interactive-accent);
+  white-space: pre-wrap;
+}
+.me-tile.is-missing {
+  padding: 12px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller, 12px);
+  border: 1px dashed var(--background-modifier-border);
+  background: transparent;
+}
+
+/* ---------- carousel ---------- */
+
+.me-carousel { width: 100%; }
+
+.me-car-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-m, 8px);
+  background: var(--background-secondary);
+  touch-action: pan-y;
+  user-select: none;
+  outline: none;
+  transition: height 0.35s ease;
+}
+.me-car-stage.no-height-transition { transition: none; }
+.me-car-stage:focus-visible { box-shadow: 0 0 0 2px var(--interactive-accent); }
+
+.me-slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.4s ease, opacity 0.4s ease;
+}
+.me-slide.is-missing {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small, 13px);
+}
+.me-slide img,
+.me-slide video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+  pointer-events: none;
+}
+.me-slide video { pointer-events: auto; }
+
+.me-car-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 36px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+.me-car-arrow svg { width: 20px; height: 20px; }
+.me-car-arrow.is-prev { left: 10px; }
+.me-car-arrow.is-next { right: 10px; }
+.me-car-stage:hover .me-car-arrow,
+.me-car-stage:focus-within .me-car-arrow { opacity: 1; }
+.me-car-arrow:hover { background: var(--interactive-accent); }
+@media (hover: none) {
+  .me-car-arrow { opacity: 0.8; }
+}
+
+.me-car-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.me-car-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: width 0.2s ease;
+}
+.me-car-dot.is-active {
+  width: 18px;
+  border-radius: 4px;
+  background: var(--interactive-accent);
+}
+
+.me-car-counter {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: var(--font-ui-smaller, 12px);
+}
+
+.me-car-thumbs {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.me-car-thumb {
+  flex: 0 0 auto;
+  width: 64px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--radius-s, 5px);
+  background: var(--background-secondary);
+  cursor: pointer;
+  opacity: 0.6;
+  outline: 2px solid transparent;
+  transition: opacity 0.15s ease;
+}
+.me-car-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: cover;
+}
+.me-car-thumb:hover { opacity: 0.9; }
+.me-car-thumb.is-active {
+  opacity: 1;
+  outline-color: var(--interactive-accent);
+}
+
+/* ---------- video ---------- */
+
+.me-video { width: 100%; position: relative; }
+.me-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  border-radius: var(--radius-m, 8px);
+  background: #000;
+}
+.me-video video.is-clickable { cursor: pointer; }
+.me-video-frame {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-m, 8px);
+  background: #000;
+}
+.me-video-frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.me-video-bar {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.me-video:hover .me-video-bar,
+.me-video:focus-within .me-video-bar { opacity: 1; }
+@media (hover: none) {
+  .me-video-bar { opacity: 0.85; }
+}
+.me-video-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+}
+.me-video-btn:hover { background: var(--interactive-accent); }
+
+/* ---------- banner ---------- */
+
+.me-banner {
+  position: relative;
+  box-sizing: border-box;
+  margin-top: 0;
+  margin-bottom: var(--size-4-3, 12px);
+}
+.me-banner-frame {
+  position: relative;
+  width: 100%;
+  max-height: 80vh;
+  overflow: hidden;
+  background: var(--background-secondary);
+}
+/* The picture is a background of a plain div, so nothing can zoom or shift it on hover. */
+.me-banner-img {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-color: transparent;
+  pointer-events: none;
+}
+.me-banner-frame.is-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+  border: 1px dashed var(--background-modifier-border);
+  background: transparent;
+}
+.me-banner-note {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small, 13px);
+}
+.me-banner.is-repositioning .me-banner-frame { cursor: ns-resize; }
+.me-banner.is-pane .me-handle { display: none; }
+
+.me-banner-handle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 14px;
+  cursor: ns-resize;
+  touch-action: none;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.35), transparent);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.me-banner-handle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 36px;
+  height: 4px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.85);
+}
+.me-banner:hover .me-banner-handle { opacity: 1; }
+@media (hover: none) {
+  .me-banner-handle { opacity: 1; }
+}
+
+/* ---------- lightbox ---------- */
+
+.me-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 56px 72px 12px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.92);
+}
+.me-lightbox-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.me-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+.me-lightbox-caption {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding-top: 10px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: var(--font-ui-small, 13px);
+}
+.me-lightbox-btn {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+}
+.me-lightbox-btn svg { width: 24px; height: 24px; }
+.me-lightbox-btn:hover { background: var(--interactive-accent); }
+/* Below the app's own title-bar buttons, so the two never overlap. */
+.me-lightbox-btn.is-close { top: 52px; right: 16px; }
+.me-lightbox-btn.is-prev { left: 14px; top: 50%; margin-top: -22px; }
+.me-lightbox-btn.is-next { right: 14px; top: 50%; margin-top: -22px; }
+@media (max-width: 600px) {
+  .me-lightbox { padding: 56px 8px 12px; }
+}
+
+/* ---------- picker dialog ---------- */
+
+.me-picker .me-picker-search { width: 100%; margin-bottom: 8px; }
+.me-picker-url {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.me-picker-url input { flex: 1; }
+.me-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+.me-picker-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-s, 6px);
+  background: var(--background-secondary);
+  cursor: pointer;
+  outline: 2px solid transparent;
+}
+.me-picker-tile:hover { outline-color: var(--background-modifier-border-hover); }
+.me-picker-tile.is-selected { outline-color: var(--interactive-accent); }
+.me-picker-tile.is-selected::after {
+  content: "✓";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-size: 12px;
+}
+.me-picker-tile img,
+.me-picker-tile video {
+  display: block;
+  width: 100%;
+  height: 90px;
+  margin: 0;
+  object-fit: cover;
+}
+.me-picker-name {
+  padding: 3px 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--font-ui-smaller, 12px);
+  color: var(--text-muted);
+}
+.me-picker-empty {
+  grid-column: 1 / -1;
+  padding: 16px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.me-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.me-picker-count { color: var(--text-muted); }
+
+/* ---------- picture filter ---------- */
+
+.me-filter-hidden { display: none !important; }
+
+/* ---------- settings help ---------- */
+
+.me-help { margin: 4px 0 12px; }
+.me-help summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small, 13px);
+}
+.me-help pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-s, 6px);
+  background: var(--background-secondary);
+  font-size: var(--font-ui-smaller, 12px);
+  white-space: pre-wrap;
+}
