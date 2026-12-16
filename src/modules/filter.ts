@@ -1,12 +1,17 @@
-import { AbstractInputSuggest, App, Notice, Setting, MarkdownView, TAbstractFile, TFile, TFolder, normalizePath } from "obsidian";
-import { t } from "../i18n";
+import { AbstractInputSuggest, App, Modal, Notice, Setting, MarkdownView, TAbstractFile, TFile, TFolder, normalizePath } from "obsidian";
+import { currentLang, t } from "../i18n";
+import { openNoteLinkTargets, rememberMediaMove } from "../core/filterPaths";
 import { Module } from "../core/module";
 import type { ModuleId } from "../settings";
 
 const MOVE_DELAY_MS = 200;
+const RETRY_DELAY_MS = 1200;
+const MAX_NAME_ATTEMPTS = 10_000;
 const INDEX_TIMEOUT_MS = 3000;
 const INDEX_POLL_MS = 50;
 const HIDDEN_CLASS = "me-filter-hidden";
+type MovePlan = { file: TFile; source: string; epoch: number; rules: string };
+type MoveResult = "moved" | "waiting" | "skipped";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
@@ -31,7 +36,7 @@ function splitList(value: string): string[] {
  */
 export function cleanFolderPath(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) return "";
+  if (!trimmed || /^[A-Za-z]:/.test(trimmed) || trimmed.split(/[\\/]/).some((p) => p === "." || p === "..")) return "";
   const path = normalizePath(trimmed);
   if (path === "/" || path.split("/").some((part) => part.startsWith("."))) return "";
   return path;
@@ -78,7 +83,12 @@ export class FilterModule extends Module {
   /** Moves run one at a time, so two files can never claim the same name. */
   private queue: Promise<unknown> = Promise.resolve();
   private observer: MutationObserver | null = null;
+  private epoch = 0;
   private stopped = true;
+  private lastOutcome = "";
+  private status: HTMLElement | null = null;
+  private bulk: Modal | null = null;
+  private readonly ownedMoves = new WeakSet<TFile>();
 
   private get settings() {
     return this.plugin.settings.filter;
@@ -90,19 +100,23 @@ export class FilterModule extends Module {
       name: t("cmd.moveAll"),
       checkCallback: (checking) => {
         if (!this.enabled) return false;
-        if (!checking) void this.moveAll();
+        if (!checking) this.previewMoveAll();
         return true;
       },
     });
+    this.plugin.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      if (file instanceof TFile && this.ownedMoves.has(file)) return;
+      this.followRename(file, oldPath).catch(console.error);
+    }));
   }
 
   protected onEnable(): void {
     this.stopped = false;
+    const epoch = ++this.epoch;
     this.app.workspace.onLayoutReady(() => {
-      if (this.stopped) return;
-      // Registered only now: during startup "create" fires for every existing file.
+      if (!this.active(epoch)) return;
+      // At startup the vault may emit "create" for existing files; those are not new imports.
       this.track(this.app.vault.on("create", (file) => this.schedule(file)), this.app.vault);
-      this.track(this.app.vault.on("rename", (file, oldPath) => void this.followRename(file, oldPath)), this.app.vault);
       this.track(this.app.workspace.on("layout-change", () => this.watchExplorer()), this.app.workspace);
       this.watchExplorer();
     });
@@ -110,11 +124,14 @@ export class FilterModule extends Module {
 
   protected onDisable(): void {
     this.stopped = true;
+    this.epoch++;
     this.timers.forEach((timer) => window.clearTimeout(timer));
     this.timers.clear();
+    this.bulk?.close();
+    this.bulk = null;
     this.observer?.disconnect();
     this.observer = null;
-    this.explorerRoots().forEach((root) => root.querySelectorAll(`.${HIDDEN_CLASS}`).forEach((el) => el.classList.remove(HIDDEN_CLASS)));
+    this.explorerRoots().forEach((root) => root.querySelectorAll("." + HIDDEN_CLASS).forEach((el) => el.classList.remove(HIDDEN_CLASS)));
   }
 
   onSettingsChanged(): void {
@@ -123,26 +140,52 @@ export class FilterModule extends Module {
 
   // ---------------------------------------------------------------- moving
 
-  private schedule(file: TAbstractFile): void {
+  private active(epoch: number): boolean {
+    return !this.stopped && this.epoch === epoch;
+  }
+
+  private rules(): string {
+    return JSON.stringify([cleanFolderPath(this.settings.targetFolder), this.settings.excludedFolders, this.settings.extensions]);
+  }
+
+  private collectPlan(file: TFile): MovePlan {
+    return { file, source: file.path, epoch: this.epoch, rules: this.rules() };
+  }
+
+  private valid(plan: MovePlan): boolean {
+    return this.active(plan.epoch) && plan.rules === this.rules()
+      && plan.file.path === plan.source && this.app.vault.getAbstractFileByPath(plan.source) === plan.file
+      && this.shouldMove(plan.file);
+  }
+
+  private schedule(file: TAbstractFile, retry = false): void {
     if (this.stopped || !(file instanceof TFile) || !this.shouldMove(file)) return;
+    const plan = this.collectPlan(file);
     window.clearTimeout(this.timers.get(file));
     const timer = window.setTimeout(() => {
       this.timers.delete(file);
-      void this.enqueue(async () => {
-        if (this.stopped) return;
-        try {
-          await this.move(file);
-        } catch (error) {
-          console.error(`Media Engine: could not move "${file.path}"`, error);
-          new Notice(`Media Engine: ${t("flt.failedOne", { name: file.name })}`);
+      this.enqueue(async () => {
+        if (!this.valid(plan)) return;
+        const outcome = await this.move(plan);
+        if (outcome === "waiting" && this.valid(plan)) {
+          if (!retry) this.schedule(file, true);
+          else {
+            const message = currentLang() === "ru"
+              ? "Файл оставлен на месте: Obsidian ещё не обновил ссылки."
+              : "File left in place: Obsidian hasn't updated its links yet.";
+            this.showOutcome(file.name + ": " + message, true);
+          }
         }
+      }).catch((error: unknown) => {
+        console.error("Media Engine: could not move " + plan.source, error);
+        if (this.active(plan.epoch)) this.showOutcome(t("flt.failedOne", { name: file.name }), true);
       });
-    }, MOVE_DELAY_MS);
+    }, retry ? RETRY_DELAY_MS : MOVE_DELAY_MS);
     this.timers.set(file, timer);
   }
 
-  private enqueue<T>(task: () => Promise<T>): Promise<T | undefined> {
-    const result = this.queue.then(() => (this.stopped ? undefined : task()));
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
     this.queue = result.catch(() => undefined);
     return result;
   }
@@ -154,54 +197,100 @@ export class FilterModule extends Module {
     const extension = file.extension.toLowerCase();
     const allowed = splitList(this.settings.extensions).some((item) => item.replace(/^\*?\./, "").toLowerCase() === extension);
     if (!allowed) return false;
-
-    if (isInside(file.path, this.app.vault.configDir) || isInside(file.path, ".obsidian")) return false;
+    if (isInside(file.path, this.app.vault.configDir)) return false;
     if (isInside(file.path, target)) return false;
-
     return !splitList(this.settings.excludedFolders).some((folder) => isInside(file.path, normalizePath(folder)));
   }
 
-  /** Returns true if the file was moved. */
-  private async move(file: TFile): Promise<boolean> {
-    if (!this.isAlive(file) || !this.shouldMove(file)) return false;
+  private async move(plan: MovePlan, saveAlias = true): Promise<MoveResult> {
+    if (!this.valid(plan)) return "skipped";
+    const indexReady = await this.indexOpenLinks(plan);
+    if (!this.valid(plan)) return "skipped";
+    if (!indexReady) return "waiting";
 
-    await this.indexOpenLinks(file);
-    const folder = await this.ensureFolder(cleanFolderPath(this.settings.targetFolder));
+    const folder = await this.ensureFolder(cleanFolderPath(this.settings.targetFolder), plan);
+    if (!folder || !this.valid(plan)) return "skipped";
 
-    // The user or a sync client may have moved or deleted the file while we waited.
-    if (!this.isAlive(file) || !this.shouldMove(file)) return false;
+    // The final occupancy check precedes rename in the same turn. The adapter
+    // check also covers files the vault has not noticed yet (for example sync).
+    for (let index = 0; index < MAX_NAME_ATTEMPTS; index++) {
+      const file = plan.file;
+      if (!this.valid(plan) || this.app.vault.getAbstractFileByPath(folder.path) !== folder) return "skipped";
+      if (!this.sameTarget(folder)) return "skipped";
+      const suffix = index ? " " + index : "";
+      const name = file.basename + suffix + "." + file.extension;
+      const path = folder.path + "/" + name;
+      if (this.findChild(folder, name) || await this.app.vault.adapter.exists(path)) continue;
+      if (!this.valid(plan) || !this.sameTarget(folder) || this.app.vault.getAbstractFileByPath(folder.path) !== folder) return "skipped";
+      if (this.findChild(folder, name)) continue;
+      this.ownedMoves.add(file);
+      try {
+        await this.app.fileManager.renameFile(file, path);
+      } catch (error) {
+        // A sync client won a name collision after our last probe. Try the next
+        // name only if the original still exists and the destination now exists.
+        if (!this.valid(plan)) return "skipped";
+        if (this.findChild(folder, name) || await this.app.vault.adapter.exists(path)) continue;
+        throw error;
+      } finally {
+        this.ownedMoves.delete(file);
+      }
 
-    await this.app.fileManager.renameFile(file, await this.freePath(folder, file));
-    return true;
+      if (file.path !== path) return "skipped";
+      const state = this.plugin.settings;
+      state.mediaMoves = rememberMediaMove(state.mediaMoves, plan.source, path);
+      if (saveAlias) {
+        try {
+          await this.plugin.saveSettings();
+        } catch (error) {
+          console.error("Media Engine: could not save the moved file's old path", error);
+          this.showOutcome(currentLang() === "ru" ? "Файл перенесён, но старый путь не сохранился." : "File moved, but its old path was not saved.", true);
+          return "moved";
+        }
+      }
+      if (this.active(plan.epoch)) this.showOutcome(plan.source + " → " + path);
+      return "moved";
+    }
+    throw new Error("No free filename in " + folder.path);
   }
 
-  private isAlive(file: TFile): boolean {
-    return this.app.vault.getAbstractFileByPath(file.path) === file;
+  private sameTarget(folder: TFolder): boolean {
+    return cleanFolderPath(this.settings.targetFolder).toLowerCase() === folder.path.toLowerCase();
   }
 
   /**
-   * renameFile() only rewrites links that Obsidian has already indexed. A freshly
-   * pasted link may still exist only in the editor, so save that note and wait
-   * for the metadata cache to pick the link up.
+   * Make a newly pasted normal Markdown link visible to Obsidian before asking
+   * it to rename the file. Never rewrite a note's text or guess from prose.
    */
-  private async indexOpenLinks(file: TFile): Promise<void> {
-    const names = [file.name, encodeURI(file.name), file.name.replace(/ /g, "%20")];
-    const pending: string[] = [];
-
+  private async indexOpenLinks(plan: MovePlan): Promise<boolean> {
+    const pending = new Map<TFile, number>();
+    const names = [plan.file.name, encodeURI(plan.file.name)].map((n) => n.toLowerCase());
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (!this.valid(plan)) return false;
       const view = leaf.view;
-      if (!(view instanceof MarkdownView) || !view.file) continue;
+      if (!(view instanceof MarkdownView) || !view.file || pending.has(view.file)) continue;
+      const note = view.file;
       const text = view.editor.getValue();
-      if (!names.some((name) => text.includes(name))) continue;
+      const folded = text.toLowerCase();
+      if (!names.some((name) => folded.includes(name))) continue;
+      const count = openNoteLinkTargets(text).filter((path) =>
+        this.app.metadataCache.getFirstLinkpathDest(path, note.path) === plan.file,
+      ).length;
+      if (!count || (this.app.metadataCache.resolvedLinks[note.path]?.[plan.source] ?? 0) >= count) continue;
       await view.save();
-      pending.push(view.file.path);
+      pending.set(note, count);
     }
 
     const deadline = Date.now() + INDEX_TIMEOUT_MS;
-    const indexed = (note: string) => Boolean(this.app.metadataCache.resolvedLinks[note]?.[file.path]);
-    while (!pending.every(indexed) && Date.now() < deadline) {
+    while (this.valid(plan)) {
+      const ready = [...pending].every(([note, count]) =>
+        (this.app.metadataCache.resolvedLinks[note.path]?.[plan.source] ?? 0) >= count,
+      );
+      if (ready) return true;
+      if (Date.now() >= deadline) return false;
       await sleep(INDEX_POLL_MS);
     }
+    return false;
   }
 
   private findChild(parent: TFolder, name: string): TAbstractFile | undefined {
@@ -209,77 +298,144 @@ export class FilterModule extends Module {
     return parent.children.find((child) => child.name.toLowerCase() === lower);
   }
 
-  /** Creates the folder level by level, reusing existing ones regardless of letter case. */
-  private async ensureFolder(path: string): Promise<TFolder> {
+  private async ensureFolder(path: string, plan: MovePlan): Promise<TFolder | null> {
     let folder = this.app.vault.getRoot();
     for (const part of path.split("/")) {
+      if (!part || !this.valid(plan)) return null;
       let child = this.findChild(folder, part);
       if (!child) {
-        const childPath = folder.isRoot() ? part : `${folder.path}/${part}`;
+        const childPath = folder.isRoot() ? part : folder.path + "/" + part;
         try {
           await this.app.vault.createFolder(childPath);
         } catch (error) {
-          // Someone else may have created it in the meantime.
-          if (!this.app.vault.getAbstractFileByPath(childPath)) throw error;
+          // A competing folder creation is safe to reuse, a competing file isn't.
+          if (!this.findChild(folder, part)) throw error;
         }
-        child = this.app.vault.getAbstractFileByPath(childPath) ?? undefined;
+        if (!this.valid(plan)) return null;
+        child = this.findChild(folder, part) ?? this.app.vault.getAbstractFileByPath(childPath) ?? undefined;
       }
-      if (!(child instanceof TFolder)) throw new Error(`"${path}" is not a folder`);
+      if (!(child instanceof TFolder)) throw new Error(path + " is not a folder");
       folder = child;
     }
     return folder;
   }
 
-  /** "image.png", then "image 1.png", "image 2.png", ... */
-  private async freePath(folder: TFolder, file: TFile): Promise<string> {
-    for (let index = 0; ; index++) {
-      const suffix = index ? ` ${index}` : "";
-      const name = `${file.basename}${suffix}.${file.extension}`;
-      const path = `${folder.path}/${name}`;
-      if (!this.findChild(folder, name) && !(await this.app.vault.adapter.exists(path))) return path;
-    }
+  private showOutcome(message: string, notify = false): void {
+    this.lastOutcome = message;
+    if (this.status?.isConnected) this.status.setText(message);
+    else this.status = null;
+    if (notify) new Notice("Media Engine: " + message);
   }
 
-  private async moveAll(): Promise<void> {
-    if (!cleanFolderPath(this.settings.targetFolder)) {
-      new Notice(`Media Engine: ${t("flt.noTarget")}`);
+  private previewMoveAll(): void {
+    const target = cleanFolderPath(this.settings.targetFolder);
+    if (!target) {
+      this.showOutcome(t("flt.noTarget"), true);
+      return;
+    }
+    this.bulk?.close();
+    const plans = this.app.vault.getFiles().filter((file) => this.shouldMove(file)).map((file) => this.collectPlan(file));
+    const ru = currentLang() === "ru";
+    if (!plans.length) {
+      this.showOutcome(ru ? "Нет файлов для переноса." : "No files to move.", true);
       return;
     }
 
+    const modal = new Modal(this.app);
+    this.bulk = modal;
+    modal.titleEl.setText(ru ? "Перенос файлов" : "Move files");
+    const { contentEl } = modal;
+    contentEl.addClass("me-filter-preview");
+    contentEl.createEl("p", { text: ru ? "Папка назначения: " + target : "Destination: " + target });
+    const list = contentEl.createEl("ul");
+    for (const plan of plans.slice(0, 8)) list.createEl("li", { text: plan.source });
+    if (plans.length > 8) contentEl.createEl("p", { text: ru ? "И ещё " + (plans.length - 8) : "And " + (plans.length - 8) + " more" });
+    contentEl.createEl("p", {
+      cls: "me-filter-hint",
+      text: ru ? "При совпадении имён добавится номер. Obsidian обновит распознанные ссылки, если это разрешено в его настройках."
+        : "Name conflicts get a number. Obsidian updates recognized links if its link settings allow it.",
+    });
+    const buttons = contentEl.createDiv({ cls: "me-filter-actions" });
+    const cancel = buttons.createEl("button", { text: ru ? "Отмена" : "Cancel", attr: { type: "button" } });
+    const go = buttons.createEl("button", { cls: "mod-cta", text: ru ? "Переместить (" + plans.length + ")" : "Move (" + plans.length + ")", attr: { type: "button" } });
+    cancel.addEventListener("click", () => modal.close());
+    go.addEventListener("click", () => {
+      modal.close();
+      this.moveAll(plans).catch(console.error);
+    }, { once: true });
+    modal.onClose = () => {
+      if (this.bulk === modal) this.bulk = null;
+      contentEl.empty();
+    };
+    modal.open();
+  }
+
+  private async moveAll(plans: readonly MovePlan[]): Promise<void> {
     await this.enqueue(async () => {
       let moved = 0;
       let failed = 0;
-      for (const file of this.app.vault.getFiles()) {
-        if (this.stopped) return;
+      let skipped = 0;
+      for (const plan of plans) {
+        if (!this.active(plan.epoch)) break;
         try {
-          if (await this.move(file)) moved++;
+          if (await this.move(plan, false) === "moved") moved++;
+          else skipped++;
         } catch (error) {
           failed++;
-          console.error(`Media Engine: could not move "${file.path}"`, error);
+          console.error("Media Engine: could not move " + plan.source, error);
         }
       }
-      const problems = failed ? t("flt.problems", { n: failed }) : "";
-      new Notice(`Media Engine: ${t("flt.moved", { n: moved, problems })}`);
+      let aliasesSaved = true;
+      if (moved) {
+        try {
+          await this.plugin.saveSettings();
+        } catch (error) {
+          aliasesSaved = false;
+          console.error("Media Engine: could not save moved files' old paths", error);
+        }
+      }
+      const remaining = plans.length - moved - failed - skipped;
+      const ru = currentLang() === "ru";
+      const parts = [ru ? "Перемещено: " + moved : "Moved: " + moved];
+      if (skipped) parts.push(ru ? "Оставлено: " + skipped : "Left in place: " + skipped);
+      if (failed) parts.push(ru ? "Ошибки: " + failed : "Failed: " + failed);
+      if (remaining) parts.push(ru ? "Остановлено: " + remaining : "Stopped before: " + remaining);
+      if (!aliasesSaved) parts.push(ru ? "Старые пути не сохранились" : "Old paths not saved");
+      this.showOutcome(parts.join(" · "), true);
     });
   }
 
-  /** Keeps the settings valid when the user renames or moves a configured folder. */
+  /** Follow only already-known destinations. Don't scan or rewrite notes. */
   private async followRename(file: TAbstractFile, oldPath: string): Promise<void> {
-    if (!(file instanceof TFolder)) return;
+    const folder = file instanceof TFolder;
     const update = (value: string): string => {
       const path = normalizePath(value.trim());
-      return isInside(path, oldPath) ? file.path + path.slice(oldPath.length) : value;
+      const changed = folder ? isInside(path, oldPath) : path === oldPath;
+      return changed ? file.path + path.slice(oldPath.length) : value;
     };
 
-    const target = this.settings.targetFolder.trim() ? update(this.settings.targetFolder) : this.settings.targetFolder;
-    const excluded = splitList(this.settings.excludedFolders);
-    const nextExcluded = excluded.map(update);
-    const excludedChanged = nextExcluded.some((value, i) => value !== excluded[i]);
-    if (target === this.settings.targetFolder && !excludedChanged) return;
-
-    this.settings.targetFolder = target;
-    if (excludedChanged) this.settings.excludedFolders = nextExcluded.join("\n");
-    await this.plugin.saveSettings();
+    let changed = false;
+    const data = this.plugin.settings;
+    if (folder) {
+      const target = this.settings.targetFolder.trim() ? update(this.settings.targetFolder) : this.settings.targetFolder;
+      const excluded = splitList(this.settings.excludedFolders);
+      const nextExcluded = excluded.map(update);
+      if (target !== this.settings.targetFolder) {
+        this.settings.targetFolder = target;
+        changed = true;
+      }
+      if (nextExcluded.some((value, i) => value !== excluded[i])) {
+        this.settings.excludedFolders = nextExcluded.join("\n");
+        changed = true;
+      }
+    }
+    const moves = Object.entries(data.mediaMoves);
+    if (moves.some(([, target]) => update(target) !== target)) {
+      const remapped: Array<[string, string]> = moves.map(([source, target]) => [source, update(target)]);
+      data.mediaMoves = Object.fromEntries(remapped.filter(([source, target]) => source !== target));
+      changed = true;
+    }
+    if (changed) await this.plugin.saveSettings();
   }
 
   // ---------------------------------------------------------------- hiding
@@ -363,11 +519,12 @@ export class FilterModule extends Module {
 
     new Setting(containerEl)
       .setName(t("flt.moveNow"))
-      .setDesc(t("flt.moveNowDesc"))
+      .setDesc(currentLang() === "ru" ? "Сначала покажет список и папку назначения." : "Review the files and destination before moving them.")
       .addButton((button) =>
         button.setButtonText(t("flt.moveBtn")).onClick(() => {
-          void this.moveAll();
+          this.previewMoveAll();
         }),
       );
+    this.status = containerEl.createDiv({ cls: "me-filter-status", text: this.lastOutcome, attr: { role: "status" } });
   }
 }

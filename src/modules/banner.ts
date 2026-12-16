@@ -1,5 +1,6 @@
-import { MarkdownView, Menu, Notice, Setting, TFile } from "obsidian";
-import { t } from "../i18n";
+import { MarkdownView, Menu, Notice, Setting, TAbstractFile, TFile, TFolder } from "obsidian";
+import { currentLang, t } from "../i18n";
+import { retargetBannerRef } from "../core/bannerRefs";
 import { Module } from "../core/module";
 import { IMAGE_EXT, MediaRef, clamp, resolveMedia } from "../core/media";
 import { MediaPickerModal } from "../core/picker";
@@ -42,9 +43,13 @@ export class BannerModule extends Module {
     return t("mod.banner.desc");
   }
 
-  private readonly fitters = new Map<HTMLElement, ResizeObserver>();
-  private readonly watchers = new Map<HTMLElement, MutationObserver>();
-  private scheduled = false;
+  private readonly mounted = new Map<HTMLElement, { view: MarkdownView; signature: string; cleanup: () => void }>();
+  private readonly watchers = new Map<MarkdownView, MutationObserver>();
+  private readonly references = new Map<string, { file: TFile; path: string; raw: string }>();
+  private readonly refreshFiles = new Set<TFile>();
+  private readonly writeQueues = new WeakMap<TFile, Promise<void>>();
+  private refreshEverything = false;
+  private frameRequest: number | null = null;
 
   private get settings() {
     return this.plugin.settings.banner;
@@ -82,30 +87,19 @@ export class BannerModule extends Module {
     this.track(workspace.on("layout-change", () => this.schedule()), workspace);
     this.track(workspace.on("active-leaf-change", () => this.schedule()), workspace);
     this.track(workspace.on("file-open", () => this.schedule()), workspace);
-    this.track(metadataCache.on("changed", () => this.schedule()), metadataCache);
+    this.track(metadataCache.on("changed", (file) => this.schedule(file)), metadataCache);
 
-    // Banners kept by the plugin follow their note when it is renamed, and go away when it is deleted.
-    this.track(
-      vault.on("rename", (file, oldPath) => {
-        const banners = this.plugin.settings.banners;
-        if (!banners[oldPath]) return;
-        banners[file.path] = banners[oldPath];
-        delete banners[oldPath];
-        void this.plugin.saveSettings();
-      }),
-      vault,
-    );
-    this.track(
-      vault.on("delete", (file) => {
-        const banners = this.plugin.settings.banners;
-        if (!banners[file.path]) return;
-        delete banners[file.path];
-        void this.plugin.saveSettings();
-      }),
-      vault,
-    );
+    this.track(vault.on("rename", (file, oldPath) => {
+      this.followRename(file, oldPath).catch(console.error);
+    }), vault);
+    this.track(vault.on("create", (file) => {
+      if (file instanceof TFile && IMAGE_EXT.has(file.extension.toLowerCase())) this.schedule();
+    }), vault);
+    this.track(vault.on("delete", (file) => {
+      // Preserve the banner preference if a deleted file is later restored.
+      if (file instanceof TFile && IMAGE_EXT.has(file.extension.toLowerCase())) this.schedule();
+    }), vault);
 
-    // "Set as banner of the current note" for images in the file explorer.
     this.track(
       workspace.on("file-menu", (menu, file) => {
         const note = this.activeFile();
@@ -114,31 +108,87 @@ export class BannerModule extends Module {
           item
             .setTitle(t("ban.fileMenu"))
             .setIcon("image")
-            .onClick(() => void this.commit(note, { image: `[[${this.app.metadataCache.fileToLinktext(file, note.path)}]]`, y: null })),
+            .onClick(() => {
+              this.commit(note, { image: this.app.fileManager.generateMarkdownLink(file, note.path), y: null }).catch(console.error);
+            }),
         );
       }),
       workspace,
     );
 
-    // Switching between reading and editing rebuilds the page, and not every switch fires an event.
-    const interval = window.setInterval(() => this.refreshAll(), 1500);
-    this.cleanup(() => window.clearInterval(interval));
-
-    workspace.onLayoutReady(() => this.refreshAll());
+    workspace.onLayoutReady(() => {
+      if (!this.enabled) return;
+      this.indexStoredBanners();
+      this.schedule();
+    });
   }
 
   protected onDisable(): void {
-    document.querySelectorAll(".me-banner").forEach((el) => el.remove());
-    this.fitters.forEach((observer) => observer.disconnect());
-    this.fitters.clear();
+    if (this.frameRequest !== null) window.cancelAnimationFrame(this.frameRequest);
+    this.frameRequest = null;
+    this.refreshEverything = false;
+    this.refreshFiles.clear();
     this.watchers.forEach((observer) => observer.disconnect());
     this.watchers.clear();
+    for (const el of this.mounted.keys()) this.unmount(el);
+    this.references.clear();
   }
 
   onSettingsChanged(): void {
     if (!this.enabled) return;
-    document.querySelectorAll(".me-banner").forEach((el) => el.remove());
-    this.refreshAll();
+    this.indexStoredBanners();
+    this.schedule();
+  }
+
+  private indexStoredBanners(): void {
+    const { banners, mediaMoves } = this.plugin.settings;
+    for (const [notePath, entry] of Object.entries(banners)) {
+      const previous = this.references.get(notePath);
+      if (entry.image === previous?.raw && previous?.file.path === previous?.path) continue;
+      if (!entry.image) continue;
+      const file = resolveMedia(this.app, entry.image, notePath, mediaMoves)?.file;
+      if (file) this.references.set(notePath, { file, path: file.path, raw: entry.image });
+      else this.references.delete(notePath);
+    }
+    for (const notePath of this.references.keys()) {
+      if (!banners[notePath]) this.references.delete(notePath);
+    }
+  }
+
+  private async followRename(file: TAbstractFile, oldPath: string): Promise<void> {
+    const { banners } = this.plugin.settings;
+    const folder = file instanceof TFolder;
+    const movedFrom = (path: string) => path === oldPath || (folder && path.startsWith(oldPath + "/"));
+    let changed = false;
+
+    // Only touch the plugin's own data. Obsidian takes care of its own links.
+    for (const [notePath, entry] of Object.entries(banners)) {
+      let targetNotePath = notePath;
+      const knownImage = this.references.get(notePath);
+      if (movedFrom(notePath)) {
+        const next = file.path + notePath.slice(oldPath.length);
+        if (!banners[next]) {
+          banners[next] = entry;
+          delete banners[notePath];
+          this.references.delete(notePath);
+          if (knownImage) this.references.set(next, knownImage);
+          targetNotePath = next;
+          changed = true;
+        }
+      }
+      if (
+        knownImage && knownImage.raw === entry.image && (knownImage.file === file || movedFrom(knownImage.path))
+        && this.app.vault.getAbstractFileByPath(knownImage.file.path) === knownImage.file
+      ) {
+        const next = knownImage.file.path;
+        const raw = retargetBannerRef(entry.image, next);
+        banners[targetNotePath] = { ...entry, image: raw };
+        this.references.set(targetNotePath, { file: knownImage.file, path: next, raw });
+        changed = true;
+      }
+    }
+    if (changed) await this.plugin.saveSettings();
+    this.schedule();
   }
 
   // ------------------------------------------------------------ reading
@@ -147,15 +197,18 @@ export class BannerModule extends Module {
     return this.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? null;
   }
 
-  private noteEntry(file: TFile): BannerEntry | null {
-    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
-    let value = fm?.[this.prop];
-    // An unquoted [[link]] in YAML is read as a nested list.
+  private asImage(value: unknown): string | null {
     if (Array.isArray(value)) {
-      const first = value.flat(Infinity)[0];
-      value = typeof first === "string" ? `[[${first}]]` : undefined;
+      const first: unknown = value.flat(Infinity)[0];
+      value = typeof first === "string" ? "[[" + first + "]]" : undefined;
     }
-    if (typeof value !== "string" || !value.trim()) return null;
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  }
+
+  private noteEntry(file: TFile): BannerEntry | null {
+    const fm: Record<string, unknown> | undefined = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    const value = this.asImage(fm?.[this.prop]);
+    if (!value) return null;
 
     const entry: BannerEntry = { image: value.trim() };
     const read = (key: (typeof NOTE_KEYS)[number]) => fm?.[`${this.prop}-${key}`];
@@ -190,7 +243,7 @@ export class BannerModule extends Module {
     const { entry } = found;
     const s = this.settings;
 
-    const media = resolveMedia(this.app, entry.image, file.path);
+    const media = resolveMedia(this.app, entry.image, file.path, this.plugin.settings.mediaMoves);
     const view: BannerView = {
       entry,
       media,
@@ -203,138 +256,246 @@ export class BannerModule extends Module {
       signature: "",
     };
     if (view.height > 0) view.height = Math.max(MIN_HEIGHT, view.height);
-    view.signature = [file.path, entry.image, view.width, view.align, view.height, view.y, view.fit, view.pane, s.radius, media?.src ?? "none"].join("|");
+    view.signature = [file.path, entry.image, view.width, view.align, view.height, view.y, view.fit, view.pane, s.radius, media?.src ?? "none", this.plugin.settings.common.wheelResize].join("|");
     return view;
   }
 
   // ------------------------------------------------------------ rendering
 
-  private schedule(): void {
-    if (this.scheduled) return;
-    this.scheduled = true;
-    window.requestAnimationFrame(() => {
-      this.scheduled = false;
-      if (this.enabled) this.refreshAll();
+  private schedule(file?: TFile): void {
+    if (!this.enabled) return;
+    if (file) this.refreshFiles.add(file);
+    else this.refreshEverything = true;
+    if (this.frameRequest !== null) return;
+    this.frameRequest = window.requestAnimationFrame(() => {
+      this.frameRequest = null;
+      const files = new Set(this.refreshFiles);
+      this.refreshFiles.clear();
+      const all = this.refreshEverything;
+      this.refreshEverything = false;
+      if (this.enabled) this.refreshOpenViews(all ? undefined : files);
     });
   }
 
-  private refreshAll(): void {
-    for (const [el, observer] of this.fitters) {
-      if (!el.isConnected) {
-        observer.disconnect();
-        this.fitters.delete(el);
-      }
+  private unmount(el: HTMLElement): void {
+    this.mounted.get(el)?.cleanup();
+    this.mounted.delete(el);
+    el.remove();
+  }
+
+  private refreshOpenViews(files?: ReadonlySet<TFile>): void {
+    const views = new Set(
+      this.app.workspace.getLeavesOfType("markdown").map((leaf) => leaf.view).filter((view): view is MarkdownView => view instanceof MarkdownView),
+    );
+    for (const [view, watcher] of this.watchers) {
+      if (views.has(view)) continue;
+      watcher.disconnect();
+      this.watchers.delete(view);
     }
-    for (const [el, observer] of this.watchers) {
-      if (!el.isConnected) {
-        observer.disconnect();
-        this.watchers.delete(el);
-      }
+    for (const [el, record] of this.mounted) {
+      if (!el.isConnected || !views.has(record.view)) this.unmount(el);
     }
-    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
-      if (leaf.view instanceof MarkdownView) this.refreshView(leaf.view);
+    for (const view of views) {
+      if (!this.watchers.has(view)) this.watchView(view);
+      if (!view.file || !files || files.has(view.file)) this.refreshView(view);
     }
+  }
+
+  /** Reattach only when the editing/reading container's actual sizer is replaced. */
+  private watchView(view: MarkdownView): void {
+    const selector = ".cm-sizer, .markdown-preview-sizer, .me-banner";
+    const relevant = (nodes: NodeList) => Array.from(nodes).some((node) => {
+      if (node.nodeType !== 1) return false;
+      const el = node as Element;
+      return el.matches(selector) || el.querySelector(selector) !== null;
+    });
+    const observer = new MutationObserver((changes) => {
+      if (changes.some((change) => relevant(change.removedNodes) || relevant(change.addedNodes))) this.schedule(view.file ?? undefined);
+    });
+    observer.observe(view.containerEl, { childList: true, subtree: true });
+    this.watchers.set(view, observer);
   }
 
   private refreshView(view: MarkdownView): void {
     const file = view.file;
-    if (!file) return;
-    const config = this.viewFor(file);
+    const config = file ? this.viewFor(file) : null;
     const sizers = Array.from(view.containerEl.querySelectorAll<HTMLElement>(".cm-sizer, .markdown-preview-sizer"));
 
     for (const sizer of sizers) {
       const existing = Array.from(sizer.children).find((child) => child.classList.contains("me-banner")) as HTMLElement | undefined;
-      if (!config) {
-        existing?.remove();
+      if (!config || !file) {
+        if (existing) this.unmount(existing);
         continue;
       }
-      if (existing && existing.dataset.sig === config.signature) continue;
-      existing?.remove();
-      sizer.prepend(this.build(file, config, sizer));
-
-      // Reading mode redraws its content from time to time. Put the banner back when that happens.
-      if (!this.watchers.has(sizer)) {
-        const watcher = new MutationObserver(() => this.schedule());
-        watcher.observe(sizer, { childList: true });
-        this.watchers.set(sizer, watcher);
+      if (existing && this.mounted.get(existing)?.signature === config.signature) continue;
+      const focused = existing?.ownerDocument.activeElement;
+      const focusHandle = focused?.classList.contains("me-banner-handle") && existing?.contains(focused);
+      const focusCrop = focused?.classList.contains("me-banner-frame") && existing?.contains(focused)
+        && existing?.classList.contains("is-repositioning");
+      if (existing) this.unmount(existing);
+      const banner = this.build(file, config, sizer);
+      this.mounted.set(banner.el, { view, signature: config.signature, cleanup: banner.cleanup });
+      sizer.prepend(banner.el);
+      if (focusHandle) banner.el.querySelector<HTMLElement>(".me-banner-handle")?.focus({ preventScroll: true });
+      if (focusCrop) {
+        const frame = banner.el.querySelector<HTMLElement>(".me-banner-frame");
+        const crop = banner.el.querySelector<HTMLElement>(".me-banner-crop");
+        if (frame && crop) {
+          banner.el.addClass("is-repositioning");
+          crop.addClass("is-active");
+          crop.setAttribute("aria-pressed", "true");
+          frame.tabIndex = 0;
+          frame.focus({ preventScroll: true });
+        }
       }
     }
   }
 
-  private build(file: TFile, view: BannerView, sizer: HTMLElement): HTMLElement {
+  private build(file: TFile, view: BannerView, sizer: HTMLElement): { el: HTMLElement; cleanup: () => void } {
     const s = this.settings;
-    const el = createDiv({ cls: "me-banner" });
-    el.dataset.sig = view.signature;
+    const el = sizer.ownerDocument.createElement("div");
+    el.addClass("me-banner");
     el.toggleClass("is-pane", view.pane);
 
     const frame = el.createDiv({ cls: "me-banner-frame" });
-    if (s.radius) frame.style.borderRadius = `${s.radius}px`;
+    if (s.radius) frame.style.borderRadius = String(s.radius) + "px";
+    const fixed = view.height > 0;
+    if (fixed) frame.style.height = String(view.height) + "px";
+    else frame.style.aspectRatio = DEFAULT_RATIO;
 
-    const isImage = view.media?.kind === "image";
-    if (!isImage) {
+    const media = view.media?.kind === "image" ? view.media : null;
+    const mounted = media ? this.paintImage(frame, view, media) : null;
+    if (!media) {
       el.addClass("is-missing");
       frame.addClass("is-missing");
       frame.createDiv({ cls: "me-banner-note", text: t("ban.notFound", { name: view.entry.image }) });
-    } else {
-      this.paintImage(frame, view);
     }
 
-    const fixed = view.height > 0;
-    const canReposition = isImage && fixed && view.fit === "cover";
+    const canReposition = mounted && fixed && view.fit === "cover";
+    const toggleReposition = (on: boolean, button: HTMLElement) => {
+      el.toggleClass("is-repositioning", on);
+      button.toggleClass("is-active", on);
+      button.setAttribute("aria-pressed", String(on));
+      frame.tabIndex = on ? 0 : -1;
+      if (on) frame.focus();
+    };
 
     makeResizable({
       wrapper: el,
-      // Mouse-wheel scaling makes no sense when the banner spans the pane.
       common: { ...this.plugin.settings.common, wheelResize: this.plugin.settings.common.wheelResize && !view.pane },
       width: view.pane ? "100%" : view.width,
       align: view.align,
       minWidth: 200,
       handle: !view.pane,
-      persist: (key, value) => void this.commit(file, { [key]: value }),
-      reset: () => void this.commit(file, { width: null, align: null, height: null, y: null, fit: null, pane: null }),
+      persist: (key, value) => {
+        this.commit(file, { [key]: value }).catch(console.error);
+      },
+      reset: () => {
+        this.commit(file, { width: null, align: null, height: null, y: null, fit: null, pane: null }).catch(console.error);
+      },
       toolbar: (bar) => {
         iconButton(bar, "me-toolbar-btn", "image", t("ban.change"), () => this.pick(file));
         if (canReposition) {
-          const move = iconButton(bar, "me-toolbar-btn", "move-vertical", t("ban.reposition"), () => {
-            const on = !el.hasClass("is-repositioning");
-            el.toggleClass("is-repositioning", on);
-            move.toggleClass("is-active", on);
+          const label = t("ban.reposition");
+          const move = iconButton(bar, "me-toolbar-btn me-banner-crop", "move-vertical", label, () => {
+            if (mounted.image.naturalWidth > 0) toggleReposition(!el.hasClass("is-repositioning"), move);
+          });
+          move.setAttribute("aria-pressed", "false");
+          frame.setAttribute("role", "group");
+          frame.setAttribute("aria-label", label);
+          frame.addEventListener("keydown", (event) => {
+            if (!el.hasClass("is-repositioning") || event.target !== frame) return;
+            if (event.key === "Escape") {
+              event.preventDefault();
+              toggleReposition(false, move);
+              move.focus();
+              return;
+            }
+            const current = this.getVerticalFocus(mounted.image);
+            const next = event.key === "ArrowUp" ? current - 5 : event.key === "ArrowDown" ? current + 5
+              : event.key === "Home" ? 0 : event.key === "End" ? 100 : null;
+            if (next === null) return;
+            event.preventDefault();
+            this.commit(file, { y: clamp(next, 0, 100) }).catch(console.error);
           });
         }
-        iconButton(bar, "me-toolbar-btn", "trash-2", t("ban.remove"), () => void this.remove(file));
         bar.createDiv({ cls: "me-toolbar-sep" });
       },
       menu: (menu) => this.fillMenu(menu, file, view),
     });
 
-    if (isImage) {
+    if (mounted) {
       this.addHeightHandle(frame, file);
-      if (canReposition) this.bindReposition(el, frame, file);
+      if (canReposition) this.bindReposition(el, frame, mounted.image, file);
     }
-    if (view.pane) this.fitPane(el, sizer);
-    return el;
+    const stopFitting = view.pane ? this.fitPane(el, sizer) : undefined;
+    return {
+      el,
+      cleanup: () => {
+        stopFitting?.();
+        mounted?.cleanup();
+      },
+    };
   }
 
-  /** The picture is a background, not an <img>: other plugins and themes leave such an element alone. */
-  private paintImage(frame: HTMLElement, view: BannerView): void {
-    const media = view.media;
-    if (!media) return;
-    const image = frame.createDiv({ cls: "me-banner-img" });
-    image.style.backgroundImage = `url("${media.src.replace(/"/g, "%22")}")`;
-    image.style.backgroundSize = view.fit;
-    image.style.backgroundPosition = `50% ${view.y}%`;
-
-    if (view.height > 0) {
-      frame.style.height = `${view.height}px`;
-      return;
-    }
-    // Auto: the frame takes the picture's own proportions, so nothing is cropped.
-    frame.style.aspectRatio = DEFAULT_RATIO;
-    const probe = new Image();
-    probe.onload = () => {
-      if (probe.naturalWidth && probe.naturalHeight) frame.style.aspectRatio = `${probe.naturalWidth} / ${probe.naturalHeight}`;
+  private paintImage(frame: HTMLElement, view: BannerView, media: MediaRef): { image: HTMLImageElement; cleanup: () => void } {
+    const image = frame.createEl("img", { cls: "me-banner-img", attr: { alt: media.alt, decoding: "async", draggable: "false" } });
+    image.style.objectFit = view.fit;
+    image.style.objectPosition = "50% " + view.y + "%";
+    image.hidden = true;
+    const error = frame.createDiv({ cls: "me-banner-note", text: t("ban.notFound", { name: view.entry.image }) });
+    error.hidden = true;
+    const loaded = () => {
+      if (view.height === 0 && image.naturalWidth && image.naturalHeight) {
+        frame.style.aspectRatio = String(image.naturalWidth) + " / " + String(image.naturalHeight);
+      }
+      image.hidden = false;
+      error.hidden = true;
     };
-    probe.src = media.src;
+    const failed = () => {
+      if (!image.hasAttribute("src")) return;
+      image.hidden = true;
+      error.hidden = false;
+    };
+    image.addEventListener("load", loaded);
+    image.addEventListener("error", failed);
+    const remote = /^https?:/i.test(media.src);
+    const gate = remote ? frame.createDiv({ cls: "me-banner-remote" }) : null;
+    frame.toggleClass("is-waiting", gate !== null);
+    const revoke = () => {
+      image.removeAttribute("src");
+      image.hidden = true;
+      error.hidden = true;
+      if (gate) {
+        gate.hidden = false;
+        frame.addClass("is-waiting");
+      }
+      if (view.height === 0) frame.style.aspectRatio = DEFAULT_RATIO;
+    };
+    const load = () => {
+      if (gate) {
+        gate.hidden = true;
+        frame.removeClass("is-waiting");
+      }
+      error.hidden = true;
+      image.src = media.src;
+    };
+    const forget = gate ? this.plugin.remote.mount(gate, media.src, load, { compact: true, onRevoke: revoke }) : undefined;
+    if (!gate) load();
+    return {
+      image,
+      cleanup: () => {
+        forget?.();
+        image.removeEventListener("load", loaded);
+        image.removeEventListener("error", failed);
+        revoke();
+      },
+    };
+  }
+
+  private getVerticalFocus(image: HTMLImageElement): number {
+    const n = Number.parseFloat(image.style.objectPosition.split(" ")[1] ?? "");
+    return Number.isFinite(n) ? n : 50;
   }
 
   private fillMenu(menu: Menu, file: TFile, view: BannerView): void {
@@ -375,84 +536,118 @@ export class BannerModule extends Module {
     menu.addItem((item) => item.setTitle(t("ban.resetLayout")).setIcon("rotate-ccw").onClick(() => void this.commit(file, { width: null, align: null, height: null, y: null, fit: null, pane: null })));
   }
 
-  private bindReposition(el: HTMLElement, frame: HTMLElement, file: TFile): void {
-    const image = frame.querySelector<HTMLElement>(".me-banner-img");
-    if (!image) return;
-    const probe = new Image();
-    probe.src = (this.viewFor(file)?.media?.src) ?? "";
-
+  private bindReposition(el: HTMLElement, frame: HTMLElement, image: HTMLImageElement, file: TFile): void {
     frame.addEventListener("pointerdown", (event) => {
-      if (!el.hasClass("is-repositioning") || (event.target as HTMLElement).closest(".me-icon-btn, .me-banner-handle")) return;
+      const target = event.target as Element | null;
+      if (!el.hasClass("is-repositioning") || target?.closest("button, [role=button]") || !image.naturalWidth || !image.naturalHeight) return;
       event.preventDefault();
       frame.setPointerCapture(event.pointerId);
       const startY = event.clientY;
-      const startPos = parseFloat(image.style.backgroundPosition.split(" ")[1]) || 50;
-      // How many pixels of the picture are cropped away: that is the distance the focus can travel.
-      const scale = Math.max(frame.clientWidth / Math.max(1, probe.naturalWidth), frame.clientHeight / Math.max(1, probe.naturalHeight));
-      const overflow = Math.max(1, probe.naturalHeight * scale - frame.clientHeight);
+      const startPos = this.getVerticalFocus(image);
+      const scale = Math.max(frame.clientWidth / image.naturalWidth, frame.clientHeight / image.naturalHeight);
+      const overflow = Math.max(1, image.naturalHeight * scale - frame.clientHeight);
       let current = startPos;
 
       const move = (e: PointerEvent) => {
+        if (e.pointerId !== event.pointerId) return;
         current = clamp(startPos - ((e.clientY - startY) / overflow) * 100, 0, 100);
-        image.style.backgroundPosition = `50% ${current}%`;
+        image.style.objectPosition = "50% " + current + "%";
       };
-      const up = () => {
+      const finish = (e: PointerEvent) => {
+        if (e.pointerId !== event.pointerId) return;
         frame.removeEventListener("pointermove", move);
-        frame.removeEventListener("pointerup", up);
-        frame.removeEventListener("pointercancel", up);
-        void this.commit(file, { y: Math.round(current) });
+        frame.removeEventListener("pointerup", finish);
+        frame.removeEventListener("pointercancel", finish);
+        frame.removeEventListener("lostpointercapture", finish);
+        if (e.type !== "pointerup") image.style.objectPosition = "50% " + startPos + "%";
+        else if (Math.round(current) !== Math.round(startPos)) this.commit(file, { y: Math.round(current) }).catch(console.error);
       };
       frame.addEventListener("pointermove", move);
-      frame.addEventListener("pointerup", up);
-      frame.addEventListener("pointercancel", up);
+      frame.addEventListener("pointerup", finish);
+      frame.addEventListener("pointercancel", finish);
+      frame.addEventListener("lostpointercapture", finish);
     });
   }
 
   private addHeightHandle(frame: HTMLElement, file: TFile): void {
-    const handle = frame.createDiv({ cls: "me-banner-handle", attr: { "aria-label": t("ban.dragHeight") } });
+    const label = t("ban.dragHeight");
+    const handle = frame.createEl("button", { cls: "me-banner-handle", attr: { type: "button", "aria-label": label, title: label } });
+    let pointerEnd = 0;
     handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
       event.preventDefault();
       event.stopPropagation();
       handle.setPointerCapture(event.pointerId);
       const startY = event.clientY;
       const startHeight = frame.getBoundingClientRect().height;
+      const oldHeight = frame.style.height;
       let current = startHeight;
 
       const move = (e: PointerEvent) => {
+        if (e.pointerId !== event.pointerId) return;
         current = clamp(startHeight + (e.clientY - startY), MIN_HEIGHT, MAX_HEIGHT);
-        // Dragging switches the banner from auto to a fixed height.
-        frame.style.aspectRatio = "auto";
-        frame.style.height = `${current}px`;
+        frame.addClass("is-sizing");
+        frame.style.height = String(current) + "px";
       };
-      const up = () => {
+      const finish = (e: PointerEvent) => {
+        if (e.pointerId !== event.pointerId) return;
         handle.removeEventListener("pointermove", move);
-        handle.removeEventListener("pointerup", up);
-        handle.removeEventListener("pointercancel", up);
-        void this.commit(file, { height: Math.round(current) });
+        handle.removeEventListener("pointerup", finish);
+        handle.removeEventListener("pointercancel", finish);
+        handle.removeEventListener("lostpointercapture", finish);
+        frame.removeClass("is-sizing");
+        if (e.type === "pointerup" && Math.round(current) !== Math.round(startHeight)) {
+          pointerEnd = Date.now();
+          this.commit(file, { height: Math.round(current) }).catch(console.error);
+        } else {
+          frame.style.height = oldHeight;
+        }
       };
       handle.addEventListener("pointermove", move);
-      handle.addEventListener("pointerup", up);
-      handle.addEventListener("pointercancel", up);
+      handle.addEventListener("pointerup", finish);
+      handle.addEventListener("pointercancel", finish);
+      handle.addEventListener("lostpointercapture", finish);
+    });
+    handle.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      const current = frame.getBoundingClientRect().height;
+      const height = clamp(current + (event.key === "ArrowUp" ? -20 : 20), MIN_HEIGHT, MAX_HEIGHT);
+      this.commit(file, { height: Math.round(height) }).catch(console.error);
+    });
+    handle.addEventListener("click", (event) => {
+      if (Date.now() - pointerEnd < 300) return;
+      const current = this.viewFor(file);
+      if (!current) return;
+      const menu = new Menu();
+      this.fillMenu(menu, file, current);
+      // Keyboard-generated activation has no pointer coordinates.
+      if (event.detail) menu.showAtMouseEvent(event);
+      else {
+        const rect = handle.getBoundingClientRect();
+        menu.showAtPosition({ x: rect.left, y: rect.bottom });
+      }
     });
   }
 
   /** Stretches the banner across the whole pane instead of the text column. */
-  private fitPane(el: HTMLElement, sizer: HTMLElement): void {
+  private fitPane(el: HTMLElement, sizer: HTMLElement): (() => void) | undefined {
     const pane = sizer.parentElement;
-    if (!pane) return;
+    if (!pane) return undefined;
     const fit = () => {
       if (!el.isConnected) return;
-      el.style.marginLeft = "0px";
-      el.style.width = "100%";
-      const own = el.getBoundingClientRect();
+      const own = sizer.getBoundingClientRect();
       const outer = pane.getBoundingClientRect();
-      el.style.marginLeft = `${outer.left + pane.clientLeft - own.left}px`;
-      el.style.width = `${pane.clientWidth}px`;
+      el.style.setProperty("--me-pane-offset", String(outer.left + pane.clientLeft - own.left) + "px");
+      el.style.setProperty("--me-pane-width", String(pane.clientWidth) + "px");
     };
     const observer = new ResizeObserver(fit);
     observer.observe(pane);
-    this.fitters.set(el, observer);
-    window.requestAnimationFrame(fit);
+    const frame = window.requestAnimationFrame(fit);
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(frame);
+    };
   }
 
   // ------------------------------------------------------------ writing
@@ -473,65 +668,78 @@ export class BannerModule extends Module {
     }).open();
   }
 
-  /**
-   * Applies a change. By default it goes to the plugin's own storage, so notes stay clean.
-   * Banners that already live in a note's properties are moved out, unless "save inside the note" is on.
-   */
-  private async commit(file: TFile, patch: Patch): Promise<void> {
-    const merged: Record<string, unknown> = { ...(this.entryFor(file)?.entry ?? { image: "" }) };
-    for (const [key, value] of Object.entries(patch)) {
-      if (value === null || value === undefined) delete merged[key];
-      else merged[key] = value;
-    }
-    const entry = merged as unknown as BannerEntry;
-    if (!entry.image) return;
-
-    try {
-      if (this.settings.storeInNote) {
-        await this.writeNote(file, entry);
-        if (this.plugin.settings.banners[file.path]) {
-          delete this.plugin.settings.banners[file.path];
-          await this.plugin.saveSettings();
-        }
-      } else {
-        this.plugin.settings.banners[file.path] = entry;
-        await this.plugin.saveSettings();
-        await this.clearNote(file);
-      }
-    } catch (error) {
+  private enqueueWrite(file: TFile, action: () => Promise<void>): Promise<void> {
+    const before = this.writeQueues.get(file) ?? Promise.resolve();
+    const result = before.catch(() => undefined).then(async () => {
+      if (!this.enabled || this.app.vault.getAbstractFileByPath(file.path) !== file) return;
+      await action();
+    });
+    this.writeQueues.set(file, result);
+    return result.catch((error: unknown) => {
       console.error("Media Engine: could not save the banner", error);
-      new Notice(`Media Engine: ${t("ban.writeFail")}`);
-    }
-    this.refreshAll();
-  }
-
-  private async writeNote(file: TFile, entry: BannerEntry): Promise<void> {
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      fm[this.prop] = entry.image;
-      for (const key of NOTE_KEYS) {
-        const value = entry[key];
-        const name = `${this.prop}-${key}`;
-        if (value === undefined) delete fm[name];
-        else fm[name] = key === "height" && value === 0 ? "auto" : value;
-      }
+      new Notice("Media Engine: " + t("ban.writeFail"));
+    }).finally(() => {
+      if (this.writeQueues.get(file) === result) this.writeQueues.delete(file);
+      this.schedule(file);
     });
   }
 
-  /** Removes our properties from a note, but only if they are there, so untouched notes stay untouched. */
-  private async clearNote(file: TFile): Promise<void> {
-    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
-    if (!fm || fm[this.prop] === undefined) return;
-    await this.app.fileManager.processFrontMatter(file, (data: Record<string, unknown>) => {
-      delete data[this.prop];
-      for (const key of NOTE_KEYS) delete data[`${this.prop}-${key}`];
+  /** Change the existing storage in place. The setting only applies to new banners. */
+  private async commit(file: TFile, patch: Patch): Promise<void> {
+    const prop = this.prop;
+    const shown = this.entryFor(file);
+    await this.enqueueWrite(file, async () => {
+      if (prop !== this.prop) return;
+      const latest = this.entryFor(file);
+      const inNote = shown?.inNote ?? latest?.inNote ?? this.settings.storeInNote;
+      if (inNote) {
+        await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+          const current = this.asImage(fm[prop]);
+          if (shown?.inNote && current !== shown.entry.image) {
+            throw new Error("Banner image changed before this edit");
+          }
+          if (!current && typeof patch.image !== "string") return;
+          for (const key of ["image", ...NOTE_KEYS] as const) {
+            if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+            const value = patch[key];
+            const name = key === "image" ? prop : prop + "-" + key;
+            if (value === null || value === undefined) delete fm[name];
+            else fm[name] = key === "height" && value === 0 ? "auto" : value;
+          }
+        });
+      } else {
+        if (latest?.inNote) return;
+        const banners = this.plugin.settings.banners;
+        const merged: Record<string, unknown> = { ...(banners[file.path] ?? { image: "" }) };
+        for (const [key, value] of Object.entries(patch)) {
+          if (value === null || value === undefined) delete merged[key];
+          else merged[key] = value;
+        }
+        if (typeof merged.image !== "string" || !merged.image) return;
+        banners[file.path] = merged as unknown as BannerEntry;
+        await this.plugin.saveSettings();
+      }
     });
   }
 
   private async remove(file: TFile): Promise<void> {
-    delete this.plugin.settings.banners[file.path];
-    await this.plugin.saveSettings();
-    await this.clearNote(file);
-    this.refreshAll();
+    const prop = this.prop;
+    const visible = this.noteEntry(file);
+    await this.enqueueWrite(file, async () => {
+      if (prop !== this.prop) return;
+      if (visible) {
+        await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+          if (this.asImage(fm[prop]) !== visible.image) throw new Error("Banner image changed before removal");
+          delete fm[prop];
+          for (const key of NOTE_KEYS) delete fm[prop + "-" + key];
+        });
+      }
+      if (this.plugin.settings.banners[file.path]) {
+        delete this.plugin.settings.banners[file.path];
+        this.references.delete(file.path);
+        await this.plugin.saveSettings();
+      }
+    });
   }
 
   // ------------------------------------------------------------ settings
@@ -542,7 +750,8 @@ export class BannerModule extends Module {
 
     new Setting(containerEl)
       .setName(t("ban.storage"))
-      .setDesc(t("ban.storageDesc"))
+      .setDesc(currentLang() === "ru" ? "Где сохранять новые обложки. Уже существующие остаются на своём месте."
+        : "Where to save new banners. Existing banners stay where you put them.")
       .addToggle((tg) =>
         tg.setValue(b.storeInNote).onChange(async (v) => {
           b.storeInNote = v;

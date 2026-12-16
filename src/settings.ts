@@ -1,8 +1,9 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import { t } from "./i18n";
 import type MediaEnginePlugin from "./main";
+import type { RemoteMediaRule, RemoteMediaSettings } from "./core/remoteMedia";
 
-export type ModuleId = "filter" | "moodboard" | "carousel" | "video" | "banner";
+export type ModuleId = "filter" | "moodboard" | "carousel" | "video" | "banner" | "scene";
 export type Align = "left" | "center" | "right";
 
 export interface CommonSettings {
@@ -77,7 +78,7 @@ export interface BannerEntry {
   pane?: boolean;
 }
 
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 
 export interface MediaEngineSettings {
   version: number;
@@ -88,13 +89,16 @@ export interface MediaEngineSettings {
   carousel: CarouselSettings;
   video: VideoSettings;
   banner: BannerSettings;
+  remote: RemoteMediaSettings;
+  /** Recently moved vault files, used only as a fallback for written paths. */
+  mediaMoves: Record<string, string>;
   /** Banners by note path. Only used when banners are not stored in the notes. */
   banners: Record<string, BannerEntry>;
 }
 
 export const DEFAULT_SETTINGS: MediaEngineSettings = {
   version: SETTINGS_VERSION,
-  modules: { filter: true, moodboard: true, carousel: true, video: true, banner: true },
+  modules: { filter: true, moodboard: true, carousel: true, video: true, banner: true, scene: true },
   common: { width: "100%", align: "center", wheelResize: true },
   filter: {
     targetFolder: "attachments",
@@ -106,26 +110,49 @@ export const DEFAULT_SETTINGS: MediaEngineSettings = {
   carousel: { ratio: "auto", fit: "cover", maxHeight: 640, autoplay: 0, loop: true, arrows: true, dots: true, lightbox: false },
   video: { autoplay: false, muted: false, loop: false, controls: true, pauseOffscreen: true, ratio: "16/9" },
   banner: { storeInNote: false, property: "banner", width: "100%", align: "center", height: 0, fit: "cover", pane: false, radius: 8 },
+  remote: { rule: "ask", trustedHosts: "" },
+  mediaMoves: {},
   banners: {},
 };
 
-/** Fills every missing value with its default, so older data.json files keep working. */
-export function mergeSettings(data: unknown): MediaEngineSettings {
-  const result = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as MediaEngineSettings;
-  if (!data || typeof data !== "object") return result;
-  const saved = data as Record<string, unknown>;
-  for (const key of Object.keys(result) as (keyof MediaEngineSettings)[]) {
-    const value = saved[key];
-    if (value && typeof value === "object") Object.assign(result[key], value);
-  }
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
 
-  // Version 1 had a fixed 16/9 carousel and a fixed 220 px banner. Both now default to "auto".
-  if (saved.version !== SETTINGS_VERSION) {
-    result.carousel.ratio = DEFAULT_SETTINGS.carousel.ratio;
-    result.banner.height = DEFAULT_SETTINGS.banner.height;
-    delete (result.banner as unknown as Record<string, unknown>).fullWidth;
-    result.version = SETTINGS_VERSION;
+function withDefaults<T extends object>(defaults: T, saved: unknown): T {
+  const values = record(saved);
+  const result: T = { ...defaults, ...values };
+  for (const key of Object.keys(defaults) as (keyof T)[]) {
+    const value = result[key];
+    if (typeof value !== typeof defaults[key] || (typeof value === "number" && !Number.isFinite(value))) result[key] = defaults[key];
   }
+  return result;
+}
+
+/** Add missing settings, retaining user values, unknown properties and newer versions. */
+export function mergeSettings(data: unknown): MediaEngineSettings {
+  const saved = record(data);
+  const version = typeof saved.version === "number" && Number.isFinite(saved.version) ? saved.version : 0;
+  const result = {
+    ...saved,
+    ...DEFAULT_SETTINGS,
+    version: Math.max(version, SETTINGS_VERSION),
+    modules: withDefaults(DEFAULT_SETTINGS.modules, saved.modules),
+    common: withDefaults(DEFAULT_SETTINGS.common, saved.common),
+    filter: withDefaults(DEFAULT_SETTINGS.filter, saved.filter),
+    moodboard: withDefaults(DEFAULT_SETTINGS.moodboard, saved.moodboard),
+    carousel: withDefaults(DEFAULT_SETTINGS.carousel, saved.carousel),
+    video: withDefaults(DEFAULT_SETTINGS.video, saved.video),
+    banner: withDefaults(DEFAULT_SETTINGS.banner, saved.banner),
+    remote: withDefaults(DEFAULT_SETTINGS.remote, saved.remote),
+    banners: { ...record(saved.banners) } as Record<string, BannerEntry>,
+    mediaMoves: Object.fromEntries(Object.entries(record(saved.mediaMoves)).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+  };
+  if (!["ask", "local", "allow"].includes(result.remote.rule)) result.remote.rule = "ask";
+  // Earlier versions used fullWidth for the pane toggle. Read it without
+  // deleting the legacy value or overriding a user's explicit pane setting.
+  const oldBanner = record(saved.banner);
+  if (version < 2 && typeof oldBanner.fullWidth === "boolean" && typeof oldBanner.pane !== "boolean") result.banner.pane = oldBanner.fullWidth;
   return result;
 }
 
@@ -137,38 +164,68 @@ export class MediaEngineSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
+  private readonly expanded = new Set<ModuleId>();
+
   display(): void {
     const { containerEl, plugin } = this;
     containerEl.empty();
+    containerEl.addClass("me-settings");
+    if (plugin.settings.version > SETTINGS_VERSION) {
+      containerEl.createEl("p", { cls: "me-settings-notice", text: t("settings.future") });
+      return;
+    }
 
-    new Setting(containerEl).setName(t("modules.title")).setHeading();
-    containerEl.createEl("p", { cls: "setting-item-description", text: t("modules.intro") });
+    new Setting(containerEl).setName(t("remote.title")).setDesc(t("remote.desc")).addDropdown((dropdown) =>
+      dropdown.addOptions({ ask: t("remote.ask"), local: t("remote.local"), allow: t("remote.allow") })
+        .setValue(plugin.settings.remote.rule).onChange(async (value) => {
+          plugin.settings.remote.rule = value as RemoteMediaRule;
+          await plugin.saveSettings();
+        }),
+    );
+    new Setting(containerEl).setName(t("remote.trusted")).setDesc(t("remote.trustedDesc")).addText((input) => {
+      input.setValue(plugin.settings.remote.trustedHosts);
+      input.inputEl.addEventListener("change", () => {
+        plugin.settings.remote.trustedHosts = input.getValue().trim();
+        plugin.saveSettings().catch(() => undefined);
+      });
+    });
 
+    new Setting(containerEl).setName(t("features.title")).setHeading();
+    const sections = containerEl.createDiv({ cls: "me-settings-features" });
     for (const module of plugin.moduleList) {
-      new Setting(containerEl)
+      const feature = sections.createDiv({ cls: "me-settings-feature" });
+      const settings = feature.createEl("details", { cls: "me-settings-section" });
+      settings.createEl("summary", { text: t("features.settings"), attr: { "aria-label": t("features.settings") + ": " + module.name } });
+      const body = settings.createDiv({ cls: "me-settings-section-body" });
+      const show = () => {
+        settings.hidden = module.id === "scene" || !plugin.settings.modules[module.id];
+        if (!settings.open || settings.hidden) return;
+        body.empty();
+        module.renderSettings(body, show);
+      };
+      settings.addEventListener("toggle", () => {
+        if (settings.open) this.expanded.add(module.id);
+        else this.expanded.delete(module.id);
+        show();
+      });
+      const row = new Setting(feature)
         .setName(module.name)
         .setDesc(module.description)
         .addToggle((toggle) =>
           toggle.setValue(plugin.settings.modules[module.id]).onChange(async (value) => {
             await plugin.setModuleEnabled(module.id, value);
-            this.display();
+            show();
           }),
         );
+      feature.insertBefore(row.settingEl, settings);
+      settings.open = this.expanded.has(module.id);
+      show();
     }
 
-    const usesBlocks = plugin.moduleList.some(
-      (m) => plugin.settings.modules[m.id] && ["moodboard", "carousel", "video"].includes(m.id),
-    );
-    if (usesBlocks) {
-      new Setting(containerEl).setName(t("shared.title")).setHeading();
-      this.renderCommon(containerEl);
-    }
-
-    for (const module of plugin.moduleList) {
-      if (!plugin.settings.modules[module.id]) continue;
-      new Setting(containerEl).setName(module.name).setHeading();
-      module.renderSettings(containerEl, () => this.display());
-    }
+    const shared = containerEl.createEl("details", { cls: "me-settings-section me-settings-shared" });
+    shared.createEl("summary", { text: t("shared.title") });
+    const sharedBody = shared.createDiv({ cls: "me-settings-section-body" });
+    this.renderCommon(sharedBody);
   }
 
   private renderCommon(containerEl: HTMLElement): void {

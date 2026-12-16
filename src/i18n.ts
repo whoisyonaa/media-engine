@@ -1,6 +1,50 @@
 import { getLanguage } from "obsidian";
 
 const en = {
+  "features.title": "Features",
+  "features.settings": "Settings",
+  "remote.title": "External media",
+  "remote.desc": "Controls links to websites inside Media Engine blocks. Files in your vault always open.",
+  "remote.ask": "Ask before loading",
+  "remote.local": "Vault files only",
+  "remote.allow": "Load external media automatically",
+  "remote.trusted": "Trusted hostnames",
+  "remote.trustedDesc": "Optional. List exact sites, separated by commas: for example, www.youtube-nocookie.com.",
+  "remote.off": "External media is off",
+  "remote.show": "Load media",
+  "remote.showSite": "Load media from {host}",
+  "picker.linkLabel": "External media URL",
+  "picker.thisFolder": "This folder",
+  "picker.more": "Show more",
+  "picker.results": "Showing {shown} of {n}",
+  "picker.noteChanged": "The note changed. Open the picker again to insert media.",
+  "block.notEdited": "Could not identify this block. Open the note again or edit the block in Source mode.",
+  "block.options": "Block options",
+  "media.notMedia": "Not an image or video: {name}",
+  "media.loadError": "Could not open {name} here.",
+  "media.open": "View {name}",
+  "car.label": "Media carousel",
+  "car.position": "Slide {n} of {total}",
+  "car.pause": "Pause slideshow",
+  "car.play": "Start slideshow",
+  "car.number": "Go to slide",
+  "car.showSlide": "Go",
+  "lightbox.title": "Media viewer",
+  "lightbox.compare": "Compare",
+  "lightbox.single": "Single image",
+  "lightbox.first": "Reference: {name}",
+  "lightbox.second": "Compare: {name}",
+  "video.pause": "Pause",
+  "video.resume": "Play",
+  "video.replay": "Replay clip",
+  "video.clip": "Clip: {start}–{end}",
+  "video.embedTitle": "Video on {host}",
+  "video.iframeHelp": "Playback and controls for this video are provided by {host}.",
+  "video.loadError": "This video can’t be played here.",
+  "mood.videoLabel": "Moodboard video: {name}",
+  "settings.saveFailed": "Media Engine could not save the settings. Try again.",
+  "settings.future": "These settings were saved by a newer Media Engine. They will not be overwritten.",
+
   "modules.title": "Modules",
   "modules.intro": "Switch on only what you need. Disabled modules do nothing and leave your notes untouched.",
   "shared.title": "Shared block options",
@@ -15,9 +59,9 @@ const en = {
   "align.right": "Right",
 
   "mod.filter.name": "Picture filter",
-  "mod.filter.desc": "Moves every new image into one folder and keeps your links up to date.",
+  "mod.filter.desc": "Automatically sorts new media into the selected folder.",
   "mod.moodboard.name": "Moodboard",
-  "mod.moodboard.desc": "Pinterest-style boards of images, colours and notes inside a note.",
+  "mod.moodboard.desc": "Arrange images, colours and text in a note.",
   "mod.carousel.name": "Carousel",
   "mod.carousel.desc": "Many pictures in one slot. Flip through them with arrows, dots, swipes or autoplay.",
   "mod.video.name": "Video",
@@ -227,6 +271,50 @@ const en = {
 export type TextKey = keyof typeof en;
 
 const ru: Record<TextKey, string> = {
+  "features.title": "Разделы",
+  "features.settings": "Настройки",
+  "remote.title": "Медиа с сайтов",
+  "remote.desc": "Управляет ссылками на сайты в блоках Media Engine. Файлы из хранилища открываются всегда.",
+  "remote.ask": "Спрашивать перед загрузкой",
+  "remote.local": "Только файлы хранилища",
+  "remote.allow": "Загружать с сайтов автоматически",
+  "remote.trusted": "Доверенные сайты",
+  "remote.trustedDesc": "Укажите точные имена сайтов через запятую, например www.youtube-nocookie.com.",
+  "remote.off": "Загрузка с сайтов выключена",
+  "remote.show": "Загрузить",
+  "remote.showSite": "Загрузить медиа с {host}",
+  "picker.linkLabel": "Ссылка на медиа",
+  "picker.thisFolder": "Эта папка",
+  "picker.more": "Показать ещё",
+  "picker.results": "Показано {shown} из {n}",
+  "picker.noteChanged": "Заметка изменилась. Откройте выбор файлов заново.",
+  "block.notEdited": "Не удалось найти нужный блок. Откройте заметку ещё раз или измените блок в режиме исходного текста.",
+  "block.options": "Настройки блока",
+  "media.notMedia": "Не изображение и не видео: {name}",
+  "media.loadError": "Здесь не удалось открыть «{name}».",
+  "media.open": "Открыть «{name}»",
+  "car.label": "Карусель",
+  "car.position": "Кадр {n} из {total}",
+  "car.pause": "Пауза автопрокрутки",
+  "car.play": "Запустить автопрокрутку",
+  "car.number": "Номер кадра",
+  "car.showSlide": "Перейти",
+  "lightbox.title": "Просмотр медиа",
+  "lightbox.compare": "Сравнить",
+  "lightbox.single": "Одно изображение",
+  "lightbox.first": "Референс: {name}",
+  "lightbox.second": "Сравнение: {name}",
+  "video.pause": "Пауза",
+  "video.resume": "Воспроизвести",
+  "video.replay": "Повторить отрывок",
+  "video.clip": "Отрывок: {start}–{end}",
+  "video.embedTitle": "Видео с {host}",
+  "video.iframeHelp": "Этот плеер и его кнопки предоставляет {host}.",
+  "video.loadError": "Это видео не удалось воспроизвести здесь.",
+  "mood.videoLabel": "Видео на доске: {name}",
+  "settings.saveFailed": "Не удалось сохранить настройки Media Engine. Попробуйте ещё раз.",
+  "settings.future": "Эти настройки сохранены в более новой версии Media Engine. Плагин не будет их перезаписывать.",
+
   "modules.title": "Модули",
   "modules.intro": "Включайте только то, что нужно. Выключенные модули ничего не делают и не трогают ваши заметки.",
   "shared.title": "Общие настройки блоков",
@@ -241,9 +329,9 @@ const ru: Record<TextKey, string> = {
   "align.right": "Справа",
 
   "mod.filter.name": "Фильтр картинок",
-  "mod.filter.desc": "Переносит каждую новую картинку в одну папку и сохраняет ссылки рабочими.",
+  "mod.filter.desc": "Автоматически переносит новые медиа в выбранную папку.",
   "mod.moodboard.name": "Мудборд",
-  "mod.moodboard.desc": "Доски в стиле Pinterest из картинок, цветов и заметок прямо в записи.",
+  "mod.moodboard.desc": "Картинки, цвета и текст в одной доске.",
   "mod.carousel.name": "Карусель",
   "mod.carousel.desc": "Много картинок в одном месте. Листайте стрелками, точками, свайпом или автопрокруткой.",
   "mod.video.name": "Видео",
@@ -454,13 +542,11 @@ type Lang = "en" | "ru";
 
 /** Follows the language chosen in Obsidian. Anything but Russian falls back to English. */
 export function currentLang(): Lang {
-  let code = "";
   try {
-    code = typeof getLanguage === "function" ? getLanguage() : (window.localStorage.getItem("language") ?? "");
+    return getLanguage().toLowerCase().startsWith("ru") ? "ru" : "en";
   } catch {
-    code = "";
+    return "en";
   }
-  return code.toLowerCase().startsWith("ru") ? "ru" : "en";
 }
 
 /** Looks the text up on every call, so a language change shows up the next time a view is drawn. */

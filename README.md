@@ -1,185 +1,72 @@
 # Media Engine
 
-**One plugin for everything visual in your notes.** Media Engine bundles an image filter, moodboards, carousels, video embeds and note banners. Every feature is a separate module: switch on what you need, switch off the rest.
+Sort media automatically, build moodboards and carousels, add banners, and collect scene references and video clips in Obsidian.
 
-![Obsidian](https://img.shields.io/badge/Obsidian-1.4.10%2B-7C3AED?logo=obsidian&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-green)
-![Mobile Ready](https://img.shields.io/badge/Mobile-Ready-blue)
+[Get the release](https://github.com/whoisyonaa/media-engine/releases/latest) · [Block examples](docs/blocks.md) · [Русский](README.ru.md)
 
-## Languages
+![Four abstract film frames in dusk colours](docs/media/fieldwork.svg)
 
-The interface follows the language of Obsidian: Russian and English are included, any other language shows English. Block options such as `columns` or `autoplay` are the same in every language.
+## A visual note
 
-## Modules
+![A note with a wide banner, a moodboard of an image, a colour and a text card, then a carousel with thumbnails and a slide counter](docs/media/visual-note.png)
 
-| Module | What it does |
+*A banner, a board and a carousel in the same note. All screenshots use sample files in a browser preview, not a personal vault.*
+
+| Feature | What you can do |
 | --- | --- |
-| **Picture filter** | Moves every new image into one folder and keeps your links up to date. |
-| **Moodboard** | Pinterest-style boards of images, colours and text notes. |
-| **Carousel** | Many pictures in one slot: arrows, dots, swipe, autoplay, thumbnails. |
-| **Video** | Local files, YouTube and Vimeo. Autoplay, loop, sound on or off. |
-| **Banner** | A wide picture at the top of a note, set from a note property. |
+| **Picture filter** | Route new files to a folder automatically. Choose which extensions and folders to include. Review a list before moving existing files in bulk. |
+| **Moodboard** | Put photos, colours, text cards and video on a board. Open a picture to compare it with another. |
+| **Carousel** | Browse images and videos with arrows, a swipe or the keyboard. Use thumbnails, a slide number, or optional autoplay. |
+| **Video** | Play files from your vault, direct video links, YouTube and Vimeo. Mark a start and end for a clip without editing the original file. |
+| **Banner** | Put an image at the top of a note and adjust its width, height and crop. New banners can use note properties or plugin settings. |
+| **Scene references** | Collect local files from a note or its folder, check where the folder uses a reference, and copy a Markdown list. |
 
-Open **Settings → Media Engine** and use the toggles at the top. A disabled module does nothing, and its blocks are shown as plain code.
+## Try it in a note
 
-## Quick start
+Run **Insert moodboard**, **Insert carousel**, **Insert video**, or **Set banner for this note** from the command palette. When a selection includes prose, Media Engine adds a board or carousel next to it and keeps the original text. The **More options** button has size and alignment controls. Each feature has its own switch in **Settings → Media Engine**.
 
-You never need to write code by hand. Open the command palette and run:
+### Sort files and compare frames
 
-- **Insert moodboard** or **Insert carousel**: pick images from your vault with thumbnails.
-- **Insert video**: pick a file, or paste a link.
-- **Set banner for this note**: pick an image or paste a link.
+<p>
+  <img src="docs/media/filter-preview.png" width="500" alt="The Picture filter's bulk preview lists three files and their destination before a move">
+</p>
 
-Tip: select several image links in a note first, then run **Insert moodboard** or **Insert carousel** to wrap them.
+Automatic sorting does not interrupt you. The **Move all existing images to the target folder** command is separate: it shows the list first. Identical names do not overwrite each other. Link updates follow your Obsidian settings; Media Engine also remembers recent moves for links in its own blocks.
 
-## Resizing and alignment (moodboard, carousel, video, banner)
+<p>
+  <img src="docs/media/compare-phone.png" width="375" alt="Two photographs with captions and navigation buttons side by side in the mobile-sized image viewer">
+</p>
 
-Works the way you know it from Image Converter, and the result is saved with the block:
+Open a picture from a moodboard or carousel and choose **Compare**. The first frame stays put while you flip through the others.
 
-- **Hover toolbar:** buttons for left, center and right alignment, and a menu with more options.
-- **Drag the corner handle** that appears when you hover a block.
-- **Alt + mouse wheel** over a block.
-- **Right-click** for width presets (25, 50, 75, 100 %), alignment, and module options.
+### Make a clip for a scene
 
-## Moodboard
+Open **Scene references** in a note. Pick a local video, name the moment you want to keep and enter its start and end. The command appends a playable clip to the note. The same panel can copy a reference list or search up to 200 notes in the current folder, only when you ask.
 
-````
-```moodboard
-![[castle.png]]
-![[forest.jpg]]
-https://example.com/photo.jpg
-#EAAC08
-> A note card with text
-columns: 3
-```
-````
+<p>
+  <img src="docs/media/clip-form.png" width="495" alt="Scene references form naming a clip Light on the platform, from 0:01 to 0:02">
+</p>
 
-Lines can be vault images, web links, colour swatches (`#EAAC08`) or note cards (`> text`).
+<p>
+  <img src="docs/media/clip-playback.png" width="620" alt="The resulting local video clip stopped at the end of its marked 0:01 to 0:02 range">
+</p>
 
-| Option | Values | Default |
-| --- | --- | --- |
-| `columns` | 1 to 8 | 3 |
-| `layout` | `masonry`, `grid` | `masonry` |
-| `gap` | pixels | 8 |
-| `radius` | pixels | 8 |
-| `lightbox` | `true`, `false` | `true` |
-| `width`, `align` | `50%`, `400`, `left`, `center`, `right` | 100 %, center |
+## Install
 
-## Carousel
+**Requires Obsidian 1.8.7 or later.** Desktop and mobile; English and Russian.
 
-````
-```carousel
-![[one.png]]
-![[two.png]]
-![[three.png]]
-autoplay: 4
-thumbs: true
-```
-````
+1. Download `main.js`, `manifest.json` and `styles.css` from the [latest GitHub release](https://github.com/whoisyonaa/media-engine/releases/latest).
+2. Put them in the `media-engine` folder under your vault's community plugins folder (normally `.obsidian/plugins/`). If updating, keep your existing `data.json`.
+3. Reload Obsidian and enable Media Engine in **Settings → Community plugins**.
 
-| Option | Values | Default |
-| --- | --- | --- |
-| `autoplay` | seconds, `0` is off | 0 |
-| `loop` | `true`, `false` | `true` |
-| `arrows`, `dots`, `thumbs`, `counter` | `true`, `false` | on, on, off, off |
-| `ratio` | `auto`, `16/9`, `4/3`, `1` | `auto` |
-| `height` | pixels (overrides ratio) | none |
-| `maxheight` | pixels, the limit in auto mode | 640 |
-| `fit` | `cover`, `contain` | `cover` |
-| `effect` | `slide`, `fade` | `slide` |
-| `lightbox` | `true`, `false` | `false` |
+## Privacy and network
 
-In `auto` mode the frame follows the proportions of the slide on screen and changes height smoothly, so a square picture followed by a 16:9 one is never cropped. Very tall pictures are scaled down to `maxheight`.
+Your vault files work offline. By default, an external image, video or player waits for **Load media**. You can choose vault files only, allow known hostnames, or load external media automatically. When permitted, direct links contact their host; YouTube and Vimeo embeds use `www.youtube-nocookie.com` and `player.vimeo.com` respectively and may load their own resources.
 
-Swipe or drag to flip. Arrow keys work while the carousel is focused. Autoplay pauses on hover and when the carousel is off screen.
+Media Engine does not send note text or collect telemetry, and it does not read files outside your vault. Copying a reference list writes to the clipboard only on a click.
 
-## Video
+<p>
+  <img src="docs/media/load-on-click.png" width="275" alt="A placeholder names the test server and offers a Load media button in place of a remote picture">
+</p>
 
-````
-```video
-![[trailer.mp4]]
-autoplay: true
-muted: true
-loop: true
-controls: false
-```
-````
-
-The first line can also be a YouTube or Vimeo link.
-
-| Option | Values | Default |
-| --- | --- | --- |
-| `autoplay` | `true`, `false` | `false` |
-| `muted` | `true`, `false` | `false` |
-| `loop` | `true`, `false` | `false` |
-| `controls` | `true`, `false` (false gives a small play and sound button) | `true` |
-| `poster` | image link | none |
-| `start` | seconds | 0 |
-| `pause-offscreen` | `true`, `false` | `true` |
-| `ratio` | for YouTube and Vimeo | `16/9` |
-
-If the browser blocks autoplay with sound, the video starts muted and the sound button lets you turn it on.
-
-## Banner
-
-Run **Set banner for this note**, or right-click an image in the file explorer and choose **Set as banner of the current note**.
-
-By default nothing is added to the note itself: the plugin keeps the banner data and moves it along when you rename a note. If you prefer banners to travel with the notes, turn on **Save banners inside the note** and they are written to the note properties:
-
-```yaml
-banner: "[[mountains.jpg]]"
-banner-height: 260
-banner-align: left
-```
-
-You can also write these properties by hand; a banner written in a note always wins.
-
-Hover the banner for its toolbar: change the picture, reposition it, align it left, center or right, or remove it. Drag the corner to change the width and the bottom edge to change the height. Right-click for more: height presets, fill or show the whole picture, stretch across the whole pane, reset.
-
-By default the height is **auto**: the whole picture is shown in its own proportions, so it never looks cropped. Dragging the bottom edge switches that banner to a fixed height. Everything has a default in settings: height, width, alignment, picture fit, pane width and rounded corners.
-
-## Picture filter
-
-Handles pasted, dropped, imported and synced images.
-
-- **Links stay intact:** moves go through Obsidian's file manager, so `![[image.png]]` and `![](image.png)` are updated.
-- **No overwrites:** name clashes become `image 1.png`, `image 2.png`, and so on.
-- **Out of sight:** optionally hide the target folder in the file explorer.
-- **Bulk cleanup:** run **Move all existing images to the target folder**.
-
-Supported formats: `png` `jpg` `jpeg` `webp` `gif` `svg` `avif` `bmp` `ico` `tif` `tiff` `heic` `heif`. The list is editable.
-
-Good to know:
-
-- Turn on **Settings → Files and links → Automatically update internal links**, otherwise Obsidian asks before updating links.
-- Bulk moving cannot be undone in one step. Back up your vault first.
-
-## Installation
-
-### BRAT
-
-1. Install and enable **BRAT** from Community Plugins.
-2. Choose **Add beta plugin** and enter `whoisyonaa/media-engine`.
-3. Enable **Media Engine**.
-
-### Manual
-
-1. Download `main.js`, `manifest.json` and `styles.css` from the latest [release](https://github.com/whoisyonaa/media-engine/releases).
-2. Copy them to `<vault>/.obsidian/plugins/media-engine/`.
-3. Reload Obsidian and enable the plugin under **Community plugins**.
-
-### Build from source
-
-```bash
-npm i && npm run build
-```
-
-## Notes
-
-- Blocks are normal fenced code blocks, so your notes stay plain Markdown. Without the plugin they show as code.
-- YouTube and Vimeo players need an internet connection and are shown by the provider.
-- No network requests are made by the plugin itself, and it has no runtime dependencies.
-
-## License
-
-[MIT](LICENSE)
+Build from source with `npm ci --ignore-scripts` and `npm run check`. See [publishing notes](docs/publishing.md) and the [MIT License](LICENSE).

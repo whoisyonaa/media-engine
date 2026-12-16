@@ -1,9 +1,9 @@
 {
   "id": "media-engine",
   "name": "Media Engine",
-  "version": "1.1.0",
-  "minAppVersion": "1.4.10",
-  "description": "Modular media toolkit: image filter, moodboards, carousels, video embeds and note banners.",
+  "version": "1.2.0",
+  "minAppVersion": "1.8.7",
+  "description": "Sort media automatically, build moodboards and carousels, add banners, and collect scene references and video clips in Obsidian.",
   "author": "whoisyona",
   "authorUrl": "https://github.com/whoisyonaa",
   "isDesktopOnly": false

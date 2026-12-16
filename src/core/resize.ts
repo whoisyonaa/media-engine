@@ -18,27 +18,18 @@ export function parseAlign(value: string | undefined, fallback: Align): Align {
   return v === "left" || v === "center" || v === "right" ? v : fallback;
 }
 
-/** Saves one option of a block into its code. */
+/** Saves one option, with clear feedback on a stale rendered block. */
 export function persistToBlock(block: BlockRef): (key: "width" | "align", value: string | null) => void {
-  return (key, value) => void block.edit((inner) => setOption(inner, key, value));
+  return (key, value) => block.apply((inner) => setOption(inner, key, value));
 }
 
-/**
- * A small round button. It is a div, not a <button>, so themes that restyle every
- * button (borders, shadows, hover shifts) cannot spoil it.
- */
-export function iconButton(parent: HTMLElement, cls: string, icon: string, label: string, onClick: () => void): HTMLElement {
-  const el = parent.createDiv({ cls: `me-icon-btn ${cls}`, attr: { role: "button", tabindex: "0", "aria-label": label } });
+/** Isolates native button styling without giving up its keyboard semantics. */
+export function iconButton(parent: HTMLElement, cls: string, icon: string, label: string, onClick: () => void): HTMLButtonElement {
+  const el = parent.createEl("button", { cls: `me-icon-btn ${cls}`, attr: { type: "button", "aria-label": label, title: label } });
   setIcon(el, icon);
   el.addEventListener("click", (event) => {
     event.stopPropagation();
     onClick();
-  });
-  el.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onClick();
-    }
   });
   el.addEventListener("pointerdown", (event) => event.stopPropagation());
   return el;
@@ -68,9 +59,10 @@ export interface ResizableOptions {
  * Gives a block what Image Converter gives an image: a corner handle, Alt + wheel scaling,
  * a right-click menu with presets, and a hover toolbar with alignment buttons.
  */
-export function makeResizable(o: ResizableOptions): void {
+export function makeResizable(o: ResizableOptions): () => void {
   const { wrapper } = o;
   const min = o.minWidth ?? 120;
+  const win = wrapper.ownerDocument.defaultView;
   let width = o.width;
   let align = o.align;
 
@@ -94,13 +86,16 @@ export function makeResizable(o: ResizableOptions): void {
   };
 
   // ---- hover toolbar: alignment + more
-  const bar = wrapper.createDiv({ cls: "me-toolbar" });
+  const bar = wrapper.createDiv({ cls: "me-toolbar", attr: { role: "group", "aria-label": t("block.options") } });
   o.toolbar?.(bar);
   const alignButtons = new Map<Align, HTMLElement>();
   const setAlign = (value: Align) => {
     align = value;
     wrapper.dataset.align = value;
-    alignButtons.forEach((button, key) => button.toggleClass("is-active", key === value));
+    alignButtons.forEach((button, key) => {
+      button.toggleClass("is-active", key === value);
+      button.setAttr("aria-pressed", String(key === value));
+    });
     o.persist("align", value);
   };
   const aligns: [Align, string, string][] = [
@@ -111,6 +106,7 @@ export function makeResizable(o: ResizableOptions): void {
   for (const [value, icon, label] of aligns) {
     const button = iconButton(bar, "me-toolbar-btn", icon, label, () => setAlign(value));
     button.toggleClass("is-active", align === value);
+    button.setAttr("aria-pressed", String(align === value));
     alignButtons.set(value, button);
   }
 
@@ -168,7 +164,18 @@ export function makeResizable(o: ResizableOptions): void {
 
   // ---- corner drag handle
   if (o.handle !== false) {
-    const handle = wrapper.createDiv({ cls: "me-handle", attr: { "aria-label": t("block.drag") } });
+    const handle = wrapper.createEl("button", { cls: "me-handle", attr: { type: "button", "aria-label": t("block.drag"), title: t("block.drag") } });
+    handle.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const delta = (event.key === "ArrowRight" ? 1 : -1) * (event.shiftKey ? 24 : 8);
+      setWidth(toValue(clamp(wrapper.getBoundingClientRect().width + delta, min, maxWidth())));
+    });
+    handle.addEventListener("click", (event) => {
+      if (event.detail !== 0) return;
+      const bounds = handle.getBoundingClientRect();
+      buildMenu().showAtPosition({ x: bounds.left, y: bounds.bottom });
+    });
     handle.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -185,11 +192,12 @@ export function makeResizable(o: ResizableOptions): void {
         wrapper.style.width = `${current}px`;
         o.onResize?.();
       };
-      const up = () => {
+      const up = (e: PointerEvent) => {
         handle.removeEventListener("pointermove", move);
         handle.removeEventListener("pointerup", up);
         handle.removeEventListener("pointercancel", up);
-        setWidth(toValue(current));
+        if (e.type === "pointerup") setWidth(toValue(current));
+        else apply(width);
       };
       handle.addEventListener("pointermove", move);
       handle.addEventListener("pointerup", up);
@@ -209,9 +217,10 @@ export function makeResizable(o: ResizableOptions): void {
       const next = clamp(wrapper.getBoundingClientRect().width * step, min, maxWidth());
       wrapper.style.width = `${next}px`;
       o.onResize?.();
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setWidth(toValue(next)), 450);
+      win?.clearTimeout(timer);
+      timer = win?.setTimeout(() => { if (wrapper.isConnected) setWidth(toValue(next)); }, 300) ?? 0;
     },
     { passive: false },
   );
+  return () => win?.clearTimeout(timer);
 }
