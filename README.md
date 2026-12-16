@@ -1,40 +1,57 @@
 # Media Engine
 
-Media Engine files new images in the folder you choose. In your Obsidian notes, you can put references on a moodboard, browse them in a carousel, set a banner or play a short piece of a video.
+Put photos, colour swatches and short video clips in Obsidian notes. Media Engine can also file new images in an attachments folder as you add them.
 
 [Download](https://github.com/whoisyonaa/media-engine/releases/latest) · [Русский](README.ru.md)
 
-## Quick start
+## Example: Last train
+
+Mara has one line to say before a train pulls in at Canary Wharf. Here's the scene note, with photos and footage from the station.
+
+### Set the location and the light
+
+Run **Set banner for this note** and choose a photo of the entrance. Use **Insert moodboard** for the lighting reference, then add two colours and a note to the block. The glass stays blue-grey; the first warm light comes from the carriage.
+
+![Last train note: the station entrance at night, an escalator photo, two colour swatches and a lighting note](docs/media/last-train-note.webp)
+
+### Choose where to place the camera
+
+Put two views of the escalators in an **Insert carousel** block. Click a thumbnail to switch views. To see both at once, set `lightbox: true`, open a photo and click **Compare**.
+
+![The carousel on the first of two escalator photos, with arrows and thumbnails underneath](docs/media/opening-shot.webp)
+
+![Compare shows both photos side by side: the upper escalators and the escalators at platform level](docs/media/compare-angles.webp)
+
+### Mark when the headlights appear
+
+Use **Insert video** to link the footage. In **Scene references**, select that video, name the clip and enter `0:05` and `0:09`. Click **Append clip to note**. The note now plays those four seconds without cutting the original file.
+
+![A Jubilee line train entering Canary Wharf in the player, with the range 0:05 to 0:09 beneath it](docs/media/headlight-clip.webp)
+
+[Watch the four seconds in the player](docs/media/clip-in-action.webp)
+
+### File the next photo
+
+In **Settings → Media Engine → Picture filter**, choose a destination. Here `platform-glass.jpg` lands in `Inbox/` and moves to `Attachments/Last train/`. The same note link still opens it.
+
+<img src="docs/media/attachment-before.webp" width="720" alt="Before: platform-glass.jpg is in Inbox and the note link points there">
+
+<img src="docs/media/attachment-after.webp" width="720" alt="After: the same note link opens platform-glass.jpg from Attachments/Last train">
+
+For older files, run **Move all existing images to the target folder** to preview the move first. Obsidian can update links that include the old path if automatic link updates are on.
+
+[Copy the example note](docs/media/last-train.md) · [Photo and video credits](docs/media/credits.md). Captured with Media Engine 1.2.0 and a demo vault in Chromium.
+
+## Install
 
 1. Download `main.js`, `manifest.json` and `styles.css` from the [release](https://github.com/whoisyonaa/media-engine/releases/latest). You need Obsidian 1.8.7 or later.
-2. Put the files in `<vault>/.obsidian/plugins/media-engine/`. If you use a different Obsidian config folder, put `media-engine` in its `plugins` folder instead. Keep `data.json` if you're updating.
+2. Put the files in `<vault>/.obsidian/plugins/media-engine/`. If you use another Obsidian config folder, use its `plugins` folder instead. Keep `data.json` if you're updating.
 3. Reload Obsidian and turn on Media Engine under **Community plugins**.
 
-In **Settings → Media Engine → Picture filter**, choose where new files should go and which extensions to move. To put media in a note, open the command palette and run **Insert moodboard**, **Insert carousel**, **Insert video** or **Set banner for this note**. When you select images along with a paragraph, Media Engine adds the block next to the selection and leaves your text alone.
-
-[Markdown examples for boards, carousels, videos and banners](docs/blocks.md)
-
-## What it looks like
-
-![Botticelli's Annunciation as the banner, Campin and Memling on the moodboard, and a carousel below](docs/media/visual-note.webp)
-
-Botticelli's panel is the banner. The board holds two paintings and a note about the rooms they depict. The carousel below runs through all three works. Tap or click a picture and choose **Compare** to keep one painting in view while you look at another.
-
-<img src="docs/media/compare-phone.webp" width="392" alt="Campin's Merode Altarpiece next to Botticelli's Annunciation in the comparison viewer">
-
-New files with matching extensions move on their own. Use **Move all existing images to the target folder** when you want to tidy an old folder. That command shows the list before moving anything. If two images have the same name, one gets a number.
-
-<img src="docs/media/filter-preview.webp" width="500" alt="Bulk move preview with three painting files going to Art/Annunciation">
-
-Open **Scene references** to collect files linked in the note, copy their links or look for a reference in nearby notes. Pick a local video, enter the start and end, and append a named clip. The video file stays as it was.
-
-<img src="docs/media/clip-form.webp" width="500" alt="Scene references form marking a clip from 0:02 to 0:04">
-<img src="docs/media/clip-playback.webp" width="620" alt="The resulting clip showing Hans Memling's Annunciation with its time range below the player">
-
-These are screenshots of Media Engine 1.2.0 running in a browser with a demo note. The local video is a slideshow made from [three CC0 scans from The Met](docs/media/credits.md).
+Find the commands in Obsidian's command palette. If you select images along with a paragraph, Media Engine adds the block next to the selection and leaves your text alone. [Markdown syntax and options](docs/blocks.md)
 
 ## External media
 
-Files in the vault work offline. By default, a picture or video from a website waits for you to click **Load media**. You can trust specific sites, load every link automatically or load vault files only. When a link loads, it contacts its host; YouTube uses `www.youtube-nocookie.com` and Vimeo uses `player.vimeo.com`. Media Engine doesn't upload note text or collect analytics.
+Vault files work offline. By default, media from websites waits for you to click **Load media**. You can trust specific sites, load every link automatically or use vault files only. When a link loads, it contacts its host: YouTube uses `www.youtube-nocookie.com` and Vimeo uses `player.vimeo.com`. Media Engine doesn't upload note text or collect analytics.
 
-Works on desktop and mobile. English and Russian are included. Build with `npm ci --ignore-scripts` and `npm run check`. [Publishing notes](docs/publishing.md) · [MIT License](LICENSE)
+Works on desktop and mobile, in English and Russian. Build with `npm ci --ignore-scripts` and `npm run check`. [Publishing notes](docs/publishing.md) · [MIT License](LICENSE)
