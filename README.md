@@ -1,72 +1,40 @@
 # Media Engine
 
-Sort media automatically, build moodboards and carousels, add banners, and collect scene references and video clips in Obsidian.
+Media Engine files new images in the folder you choose. In your Obsidian notes, you can put references on a moodboard, browse them in a carousel, set a banner or play a short piece of a video.
 
-[Get the release](https://github.com/whoisyonaa/media-engine/releases/latest) · [Block examples](docs/blocks.md) · [Русский](README.ru.md)
+[Download](https://github.com/whoisyonaa/media-engine/releases/latest) · [Русский](README.ru.md)
 
-![Four abstract film frames in dusk colours](docs/media/fieldwork.svg)
+## Quick start
 
-## A visual note
+1. Download `main.js`, `manifest.json` and `styles.css` from the [release](https://github.com/whoisyonaa/media-engine/releases/latest). You need Obsidian 1.8.7 or later.
+2. Put the files in `<vault>/.obsidian/plugins/media-engine/`. If you use a different Obsidian config folder, put `media-engine` in its `plugins` folder instead. Keep `data.json` if you're updating.
+3. Reload Obsidian and turn on Media Engine under **Community plugins**.
 
-![A note with a wide banner, a moodboard of an image, a colour and a text card, then a carousel with thumbnails and a slide counter](docs/media/visual-note.png)
+In **Settings → Media Engine → Picture filter**, choose where new files should go and which extensions to move. To put media in a note, open the command palette and run **Insert moodboard**, **Insert carousel**, **Insert video** or **Set banner for this note**. When you select images along with a paragraph, Media Engine adds the block next to the selection and leaves your text alone.
 
-*A banner, a board and a carousel in the same note. All screenshots use sample files in a browser preview, not a personal vault.*
+[Markdown examples for boards, carousels, videos and banners](docs/blocks.md)
 
-| Feature | What you can do |
-| --- | --- |
-| **Picture filter** | Route new files to a folder automatically. Choose which extensions and folders to include. Review a list before moving existing files in bulk. |
-| **Moodboard** | Put photos, colours, text cards and video on a board. Open a picture to compare it with another. |
-| **Carousel** | Browse images and videos with arrows, a swipe or the keyboard. Use thumbnails, a slide number, or optional autoplay. |
-| **Video** | Play files from your vault, direct video links, YouTube and Vimeo. Mark a start and end for a clip without editing the original file. |
-| **Banner** | Put an image at the top of a note and adjust its width, height and crop. New banners can use note properties or plugin settings. |
-| **Scene references** | Collect local files from a note or its folder, check where the folder uses a reference, and copy a Markdown list. |
+## What it looks like
 
-## Try it in a note
+![Botticelli's Annunciation as the banner, Campin and Memling on the moodboard, and a carousel below](docs/media/visual-note.webp)
 
-Run **Insert moodboard**, **Insert carousel**, **Insert video**, or **Set banner for this note** from the command palette. When a selection includes prose, Media Engine adds a board or carousel next to it and keeps the original text. The **More options** button has size and alignment controls. Each feature has its own switch in **Settings → Media Engine**.
+Botticelli's panel is the banner. The board holds two paintings and a note about the rooms they depict. The carousel below runs through all three works. Tap or click a picture and choose **Compare** to keep one painting in view while you look at another.
 
-### Sort files and compare frames
+<img src="docs/media/compare-phone.webp" width="392" alt="Campin's Merode Altarpiece next to Botticelli's Annunciation in the comparison viewer">
 
-<p>
-  <img src="docs/media/filter-preview.png" width="500" alt="The Picture filter's bulk preview lists three files and their destination before a move">
-</p>
+New files with matching extensions move on their own. Use **Move all existing images to the target folder** when you want to tidy an old folder. That command shows the list before moving anything. If two images have the same name, one gets a number.
 
-Automatic sorting does not interrupt you. The **Move all existing images to the target folder** command is separate: it shows the list first. Identical names do not overwrite each other. Link updates follow your Obsidian settings; Media Engine also remembers recent moves for links in its own blocks.
+<img src="docs/media/filter-preview.webp" width="500" alt="Bulk move preview with three painting files going to Art/Annunciation">
 
-<p>
-  <img src="docs/media/compare-phone.png" width="375" alt="Two photographs with captions and navigation buttons side by side in the mobile-sized image viewer">
-</p>
+Open **Scene references** to collect files linked in the note, copy their links or look for a reference in nearby notes. Pick a local video, enter the start and end, and append a named clip. The video file stays as it was.
 
-Open a picture from a moodboard or carousel and choose **Compare**. The first frame stays put while you flip through the others.
+<img src="docs/media/clip-form.webp" width="500" alt="Scene references form marking a clip from 0:02 to 0:04">
+<img src="docs/media/clip-playback.webp" width="620" alt="The resulting clip showing Hans Memling's Annunciation with its time range below the player">
 
-### Make a clip for a scene
+These are screenshots of Media Engine 1.2.0 running in a browser with a demo note. The local video is a slideshow made from [three CC0 scans from The Met](docs/media/credits.md).
 
-Open **Scene references** in a note. Pick a local video, name the moment you want to keep and enter its start and end. The command appends a playable clip to the note. The same panel can copy a reference list or search up to 200 notes in the current folder, only when you ask.
+## External media
 
-<p>
-  <img src="docs/media/clip-form.png" width="495" alt="Scene references form naming a clip Light on the platform, from 0:01 to 0:02">
-</p>
+Files in the vault work offline. By default, a picture or video from a website waits for you to click **Load media**. You can trust specific sites, load every link automatically or load vault files only. When a link loads, it contacts its host; YouTube uses `www.youtube-nocookie.com` and Vimeo uses `player.vimeo.com`. Media Engine doesn't upload note text or collect analytics.
 
-<p>
-  <img src="docs/media/clip-playback.png" width="620" alt="The resulting local video clip stopped at the end of its marked 0:01 to 0:02 range">
-</p>
-
-## Install
-
-**Requires Obsidian 1.8.7 or later.** Desktop and mobile; English and Russian.
-
-1. Download `main.js`, `manifest.json` and `styles.css` from the [latest GitHub release](https://github.com/whoisyonaa/media-engine/releases/latest).
-2. Put them in the `media-engine` folder under your vault's community plugins folder (normally `.obsidian/plugins/`). If updating, keep your existing `data.json`.
-3. Reload Obsidian and enable Media Engine in **Settings → Community plugins**.
-
-## Privacy and network
-
-Your vault files work offline. By default, an external image, video or player waits for **Load media**. You can choose vault files only, allow known hostnames, or load external media automatically. When permitted, direct links contact their host; YouTube and Vimeo embeds use `www.youtube-nocookie.com` and `player.vimeo.com` respectively and may load their own resources.
-
-Media Engine does not send note text or collect telemetry, and it does not read files outside your vault. Copying a reference list writes to the clipboard only on a click.
-
-<p>
-  <img src="docs/media/load-on-click.png" width="275" alt="A placeholder names the test server and offers a Load media button in place of a remote picture">
-</p>
-
-Build from source with `npm ci --ignore-scripts` and `npm run check`. See [publishing notes](docs/publishing.md) and the [MIT License](LICENSE).
+Works on desktop and mobile. English and Russian are included. Build with `npm ci --ignore-scripts` and `npm run check`. [Publishing notes](docs/publishing.md) · [MIT License](LICENSE)
