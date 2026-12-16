@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -6,7 +7,7 @@ import { build } from "esbuild";
 
 const bundle = await build({
   stdin: {
-    contents: "export {locate} from './src/core/blockEditor'; export {setOption, resolveMedia, readableOn, parseRatio} from './src/core/media'; export {mergeSettings} from './src/settings'; export {trustedHost} from './src/core/remoteMedia';",
+    contents: "export {locate} from './src/core/blockEditor'; export {setOption, resolveMedia, readableOn, parseRatio} from './src/core/media'; export {mergeSettings} from './src/settings'; export {trustedHost} from './src/core/remoteMedia'; export {placeMasonry} from './src/core/masonry';",
     resolveDir: fileURLToPath(new URL("../", import.meta.url)), loader: "ts",
   },
   platform: "node", bundle: true, write: false, format: "cjs", external: ["obsidian"],
@@ -24,7 +25,7 @@ runInThisContext("(function(require,module,exports){\n" + bundle.outputFiles[0].
   assert.equal(id, "obsidian");
   return ob;
 }, mod, mod.exports);
-const { locate, setOption, resolveMedia, readableOn, parseRatio, mergeSettings, trustedHost } = mod.exports;
+const { locate, setOption, resolveMedia, readableOn, parseRatio, mergeSettings, trustedHost, placeMasonry } = mod.exports;
 
 const fence = String.fromCharCode(96).repeat(3);
 const media = "![[Files/quiet.png]]";
@@ -74,4 +75,31 @@ test("host rules use exact hostnames; swatch colours remain readable", () => {
   assert.equal(trustedHost("https://example.invalid", "example.invalid"), false);
   assert.equal(parseRatio("oops", "invalid"), "16 / 9");
   assert.equal(readableOn("#A16B54"), "#000");
+});
+
+test("the plugin description fits community directory requirements and versions match", async () => {
+  const json = async (name) => JSON.parse(await readFile(new URL("../" + name, import.meta.url), "utf8"));
+  const manifest = await json("manifest.json");
+  const versions = await json("versions.json");
+  const pkg = await json("package.json");
+  const lock = await json("package-lock.json");
+  assert.ok(manifest.description.length > 0 && manifest.description.length <= 250);
+  assert.ok(manifest.description.endsWith("."));
+  assert.ok(!manifest.description.toLowerCase().includes("obsidian"));
+  assert.equal(versions[manifest.version], manifest.minAppVersion);
+  assert.equal(pkg.version, manifest.version);
+  assert.equal(lock.version, manifest.version);
+  assert.equal(lock.packages[""].version, manifest.version);
+});
+
+test("masonry keeps unscaled tile heights and fills the shortest column in note order", () => {
+  assert.deepEqual(placeMasonry([100, 190, 48, 70], 2, 8), {
+    positions: [{ column: 0, top: 0 }, { column: 1, top: 0 }, { column: 0, top: 108 }, { column: 0, top: 164 }],
+    height: 234,
+  });
+  assert.deepEqual(placeMasonry([100, 70], 1, 0), {
+    positions: [{ column: 0, top: 0 }, { column: 0, top: 100 }],
+    height: 170,
+  });
+  assert.deepEqual(placeMasonry([], 3, 8), { positions: [], height: 0 });
 });

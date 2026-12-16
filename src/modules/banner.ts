@@ -335,7 +335,6 @@ export class BannerModule extends Module {
       if (existing) this.unmount(existing);
       const banner = this.build(file, config, sizer);
       this.mounted.set(banner.el, { view, signature: config.signature, cleanup: banner.cleanup });
-      sizer.prepend(banner.el);
       if (focusHandle) banner.el.querySelector<HTMLElement>(".me-banner-handle")?.focus({ preventScroll: true });
       if (focusCrop) {
         const frame = banner.el.querySelector<HTMLElement>(".me-banner-frame");
@@ -353,15 +352,14 @@ export class BannerModule extends Module {
 
   private build(file: TFile, view: BannerView, sizer: HTMLElement): { el: HTMLElement; cleanup: () => void } {
     const s = this.settings;
-    const el = sizer.ownerDocument.createElement("div");
-    el.addClass("me-banner");
+    const el = sizer.createDiv({ cls: "me-banner", prepend: true });
     el.toggleClass("is-pane", view.pane);
 
     const frame = el.createDiv({ cls: "me-banner-frame" });
     if (s.radius) frame.style.borderRadius = String(s.radius) + "px";
     const fixed = view.height > 0;
     if (fixed) frame.style.height = String(view.height) + "px";
-    else frame.style.aspectRatio = DEFAULT_RATIO;
+    else frame.style.setProperty("--me-banner-aspect", DEFAULT_RATIO);
 
     const media = view.media?.kind === "image" ? view.media : null;
     const mounted = media ? this.paintImage(frame, view, media) : null;
@@ -447,7 +445,7 @@ export class BannerModule extends Module {
     error.hidden = true;
     const loaded = () => {
       if (view.height === 0 && image.naturalWidth && image.naturalHeight) {
-        frame.style.aspectRatio = String(image.naturalWidth) + " / " + String(image.naturalHeight);
+        frame.style.setProperty("--me-banner-aspect", String(image.naturalWidth) + " / " + String(image.naturalHeight));
       }
       image.hidden = false;
       error.hidden = true;
@@ -470,7 +468,7 @@ export class BannerModule extends Module {
         gate.hidden = false;
         frame.addClass("is-waiting");
       }
-      if (view.height === 0) frame.style.aspectRatio = DEFAULT_RATIO;
+      if (view.height === 0) frame.style.setProperty("--me-banner-aspect", DEFAULT_RATIO);
     };
     const load = () => {
       if (gate) {

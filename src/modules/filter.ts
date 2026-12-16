@@ -53,10 +53,16 @@ class FolderSuggest extends AbstractInputSuggest<TFolder> {
 
   protected getSuggestions(query: string): TFolder[] {
     const needle = query.toLowerCase();
-    return this.app.vault
-      .getAllLoadedFiles()
-      .filter((file): file is TFolder => file instanceof TFolder && !file.isRoot() && file.path.toLowerCase().includes(needle))
-      .sort((a, b) => a.path.localeCompare(b.path));
+    const parents = [this.app.vault.getRoot()];
+    const matches: TFolder[] = [];
+    for (let i = 0; i < parents.length; i++) {
+      for (const child of parents[i].children) {
+        if (!(child instanceof TFolder)) continue;
+        parents.push(child);
+        if (child.path.toLowerCase().includes(needle)) matches.push(child);
+      }
+    }
+    return matches.sort((a, b) => a.path.localeCompare(b.path));
   }
 
   renderSuggestion(folder: TFolder, el: HTMLElement): void {
@@ -461,7 +467,8 @@ export class FilterModule extends Module {
     for (const root of this.explorerRoots()) {
       root.querySelectorAll<HTMLElement>(".nav-folder-title[data-path]").forEach((title) => {
         const hide = target !== "" && title.getAttribute("data-path")?.toLowerCase() === target;
-        title.parentElement?.classList.toggle(HIDDEN_CLASS, hide);
+        const folder = title.closest(".nav-folder");
+        if (folder && root.contains(folder)) folder.classList.toggle(HIDDEN_CLASS, hide);
       });
     }
   }

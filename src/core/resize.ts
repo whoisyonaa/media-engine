@@ -35,6 +35,33 @@ export function iconButton(parent: HTMLElement, cls: string, icon: string, label
   return el;
 }
 
+const liveFrames = new WeakMap<HTMLElement, number>();
+
+/** Mark only this Live Preview block, not unrelated embedded content. */
+function markLiveFrame(wrapper: HTMLElement): () => void {
+  const win = wrapper.ownerDocument.defaultView;
+  let frame: HTMLElement | null = null;
+  const attach = () => {
+    frame = wrapper.closest<HTMLElement>(".markdown-source-view.mod-cm6 .cm-embed-block");
+    if (!frame) return;
+    liveFrames.set(frame, (liveFrames.get(frame) ?? 0) + 1);
+    frame.addClass("me-live-media");
+  };
+  attach();
+  // Markdown processors may initially receive a detached rendering surface.
+  const pending = frame ? undefined : win?.requestAnimationFrame(attach);
+  return () => {
+    if (pending !== undefined) win?.cancelAnimationFrame(pending);
+    if (!frame) return;
+    const users = liveFrames.get(frame) ?? 0;
+    if (users > 1) liveFrames.set(frame, users - 1);
+    else {
+      liveFrames.delete(frame);
+      frame.removeClass("me-live-media");
+    }
+  };
+}
+
 export interface ResizableOptions {
   wrapper: HTMLElement;
   common: CommonSettings;
@@ -67,6 +94,7 @@ export function makeResizable(o: ResizableOptions): () => void {
   let align = o.align;
 
   wrapper.addClass("me-block");
+  const unmarkLiveFrame = markLiveFrame(wrapper);
   wrapper.dataset.align = align;
   wrapper.style.width = width;
   // Stops Live Preview from switching the block to source mode on every click.
@@ -222,5 +250,8 @@ export function makeResizable(o: ResizableOptions): () => void {
     },
     { passive: false },
   );
-  return () => win?.clearTimeout(timer);
+  return () => {
+    win?.clearTimeout(timer);
+    unmarkLiveFrame();
+  };
 }

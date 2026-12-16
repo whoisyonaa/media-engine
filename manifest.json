@@ -1,9 +1,9 @@
 {
   "id": "media-engine",
   "name": "Media Engine",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "minAppVersion": "1.8.7",
-  "description": "Sort media automatically, build moodboards and carousels, add banners, and collect scene references and video clips in Obsidian.",
+  "description": "Sort new images automatically. Add moodboards, carousels, banners, and video clips to your notes.",
   "author": "whoisyona",
   "authorUrl": "https://github.com/whoisyonaa",
   "isDesktopOnly": false

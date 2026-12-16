@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import { Module } from "../core/module";
 import { BlockRef } from "../core/blockEditor";
 import { openLightbox } from "../core/lightbox";
+import { MasonryBoard } from "../core/masonry";
 import { clamp, mediaLabel, onUnload, parseBlock, readableOn, renderRaw, resolveMedia, setOption, toBool, toNumber } from "../core/media";
 import type { MediaRef } from "../core/media";
 import { MediaPickerModal, extractMediaLines, holdBlockInsertion } from "../core/picker";
@@ -102,6 +103,7 @@ private render(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContex
     const suspendMotion = () => { if (motion.matches && activeVideo?.dataset.auto === "true") activeVideo.pause(); };
     motion.addEventListener("change", suspendMotion);
 
+    const masonry = layout === "masonry" ? new MasonryBoard(grid, gap) : null;
     let added = 0;
     let imageIndex = 0;
     const addTile = (ref: MediaRef): HTMLElement => {
@@ -202,6 +204,7 @@ private render(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContex
         tile.addClass("is-missing");
         tile.setText(t(ref.missingReason === "not-media" ? "media.notMedia" : "missing", { name }));
       }
+      masonry?.add(tile);
       return tile;
     };
     if (!refs.length) grid.createDiv({ cls: "me-empty", text: t("moodboard.empty") });
@@ -225,9 +228,11 @@ private render(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContex
     const fit = () => {
       if (!wrapper.clientWidth) return;
       const visibleColumns = Math.max(1, Math.min(columns, Math.floor(wrapper.clientWidth / 112)));
-      if (lastColumns === visibleColumns) return;
-      lastColumns = visibleColumns;
-      grid.style.setProperty("--me-cols", String(visibleColumns));
+      if (lastColumns !== visibleColumns) {
+        lastColumns = visibleColumns;
+        grid.style.setProperty("--me-cols", String(visibleColumns));
+      }
+      masonry?.fit(visibleColumns);
     };
     const observer = new ResizeObserver(fit);
     observer.observe(wrapper);
@@ -250,6 +255,7 @@ private render(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContex
     onUnload(ctx, el, () => {
       closeViewer();
       observer.disconnect();
+      masonry?.dispose();
       near.disconnect();
       playing.disconnect();
       motion.removeEventListener("change", suspendMotion);
