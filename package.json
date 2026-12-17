@@ -1,6 +1,6 @@
 {
   "name": "media-engine",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Modular media toolkit for Obsidian: image filter, moodboards, carousels, video embeds and note banners.",
   "main": "main.js",
   "private": true,

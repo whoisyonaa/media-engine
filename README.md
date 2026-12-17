@@ -1,57 +1,51 @@
 # Media Engine
 
-Put photos, colour swatches and short video clips in Obsidian notes. Media Engine can also file new images in an attachments folder as you add them.
+[Русский](README.ru.md)
 
-[Download](https://github.com/whoisyonaa/media-engine/releases/latest) · [Русский](README.ru.md)
+Media Engine is an Obsidian desktop and mobile plugin by whoisyona. It has English and Russian UI and requires Obsidian >=1.8.7.
 
-## Example: Last train
+There is no released 1.2.3 asset yet. The 1.2.3 source on `main` is validated. Previous packages: [Releases](https://github.com/whoisyonaa/media-engine/releases/latest).
 
-Mara has one line to say before a train pulls in at Canary Wharf. Here's the scene note, with photos and footage from the station.
+## Install current source
 
-### Set the location and the light
+```sh
+npm ci --ignore-scripts
+npm run check
+```
 
-Run **Set banner for this note** and choose a photo of the entrance. Use **Insert moodboard** for the lighting reference, then add two colours and a note to the block. The glass stays blue-grey; the first warm light comes from the carriage.
+Copy `main.js`, `styles.css`, and `manifest.json` into `<vault>/.obsidian/plugins/media-engine/`, then enable Media Engine under Community plugins. Preserve `data.json` when upgrading.
 
-![Last train note: the station entrance at night, an escalator photo, two colour swatches and a lighting note](docs/media/last-train-note.webp)
+## What it does
 
-### Choose where to place the camera
+1. **Picture filter** auto-files newly added images into the selected folder, moves them in the vault, and keeps note links. Preview bulk moves.
+2. **Moodboard** groups images, swatches, and notes.
+3. **Carousel** flips through images and video with arrows, dots, or thumbs. Click an image and use Compare to see two photos side by side. It has smoother transitions and 44 px dots on touch screens.
+4. **Video and scene references** support timestamps and short ranges without editing the original. Scene references helps save video clips and frame references.
+5. **Banner** sets a cover for a note.
 
-Put two views of the escalators in an **Insert carousel** block. Click a thumbnail to switch views. To see both at once, set `lightbox: true`, open a photo and click **Compare**.
+Block syntax is in [docs/blocks.md](docs/blocks.md).
 
-![The carousel on the first of two escalator photos, with arrows and thumbnails underneath](docs/media/opening-shot.webp)
+Local files work offline. External media wait for Load media by default and connect to the source host when enabled. There are no analytics and no uploads of note text.
 
-![Compare shows both photos side by side: the upper escalators and the escalators at platform level](docs/media/compare-angles.webp)
+## 1.2.3 screenshots
 
-### Mark when the headlights appear
+Version 1.2.3 prevents ITS grid callout CSS from clipping an image, including on hover, while preserving the standard theme.
 
-Use **Insert video** to link the footage. In **Scene references**, select that video, name the clip and enter `0:05` and `0:09`. Click **Append clip to note**. The note now plays those four seconds without cutting the original file.
+![Same test station assets selected in ITS picker](docs/media/its-picker-1.2.3.webp)
+*Same test station assets selected in ITS picker.*
 
-![A Jubilee line train entering Canary Wharf in the player, with the range 0:05 to 0:09 beneath it](docs/media/headlight-clip.webp)
+![Carousel inside ITS grid callout](docs/media/its-carousel-1.2.3.webp)
+*Carousel inside ITS grid callout.*
 
-[Watch the four seconds in the player](docs/media/clip-in-action.webp)
+![Same carousel in Default theme](docs/media/default-carousel-1.2.3.webp)
+*Same carousel in Default theme.*
 
-### File the next photo
+These refreshed Obsidian desktop 1.2.3 screenshots use only a test vault and Canary Wharf photo crops, not documentation mockups.
 
-In **Settings → Media Engine → Picture filter**, choose a destination. Here `platform-glass.jpg` lands in `Inbox/` and moves to `Attachments/Last train/`. The same note link still opens it.
+## Example
 
-<img src="docs/media/attachment-before.webp" width="720" alt="Before: platform-glass.jpg is in Inbox and the note link points there">
+The [Last train](docs/media/last-train.md) example uses real licensed Canary Wharf images; see [credits](docs/media/credits.md). For a film scene note, pick references, compare camera angles, mark headlights 0:05–0:09, and file the next photo. Older screenshots in the example show other workflows and are not 1.2.3.
 
-<img src="docs/media/attachment-after.webp" width="720" alt="After: the same note link opens platform-glass.jpg from Attachments/Last train">
+Mobile accessible space is tested in Chromium emulation, not in mobile Obsidian ITS QA.
 
-For older files, run **Move all existing images to the target folder** to preview the move first. Obsidian can update links that include the old path if automatic link updates are on.
-
-[Copy the example note](docs/media/last-train.md) · [Photo and video credits](docs/media/credits.md). Captured with Media Engine 1.2.0 and a demo vault in Chromium.
-
-## Install
-
-1. Download `main.js`, `manifest.json` and `styles.css` from the [release](https://github.com/whoisyonaa/media-engine/releases/latest). You need Obsidian 1.8.7 or later.
-2. Put the files in `<vault>/.obsidian/plugins/media-engine/`. If you use another Obsidian config folder, use its `plugins` folder instead. Keep `data.json` if you're updating.
-3. Reload Obsidian and turn on Media Engine under **Community plugins**.
-
-Find the commands in Obsidian's command palette. If you select images along with a paragraph, Media Engine adds the block next to the selection and leaves your text alone. [Markdown syntax and options](docs/blocks.md)
-
-## External media
-
-Vault files work offline. By default, media from websites waits for you to click **Load media**. You can trust specific sites, load every link automatically or use vault files only. When a link loads, it contacts its host: YouTube uses `www.youtube-nocookie.com` and Vimeo uses `player.vimeo.com`. Media Engine doesn't upload note text or collect analytics.
-
-Works on desktop and mobile, in English and Russian. Build with `npm ci --ignore-scripts` and `npm run check`. [Publishing notes](docs/publishing.md) · [MIT License](LICENSE)
+MIT license: [LICENSE](LICENSE).

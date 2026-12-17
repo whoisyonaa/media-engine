@@ -403,8 +403,8 @@ class CarouselView {
         const canOpen = this.cfg.lightbox;
         surface = canOpen
           ? slide.createEl("button", { cls: "me-car-image", attr: { type: "button", "aria-label": t("media.open", { name }) } })
-          : slide.createDiv({ cls: "me-car-image" });
-        const img = surface.createEl("img", { attr: { alt: canOpen ? "" : name, decoding: "async", draggable: "false" } });
+          : slide.createDiv({ cls: "me-car-image", attr: { role: "img", "aria-label": name } });
+        const img = surface.createEl("img", { attr: { alt: "", decoding: "async", draggable: "false" } });
         img.style.objectFit = this.cfg.fit;
         img.addEventListener("load", () => {
           this.learnRatio(i, img.naturalWidth, img.naturalHeight);
