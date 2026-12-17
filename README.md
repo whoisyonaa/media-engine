@@ -1,51 +1,32 @@
 # Media Engine
-
 [Русский](README.ru.md)
 
-Media Engine is an Obsidian desktop and mobile plugin by whoisyona. It has English and Russian UI and requires Obsidian >=1.8.7.
+Media Engine is an Obsidian plugin by whoisyona for planning and presenting media. It requires Obsidian 1.8.7 or newer, runs on desktop and mobile, and speaks Russian and English. Local vault media works offline; online media waits for a click unless you change the setting.
 
-There is no released 1.2.3 asset yet. The 1.2.3 source on `main` is validated. Previous packages: [Releases](https://github.com/whoisyonaa/media-engine/releases/latest).
+## Last train
 
-## Install current source
+Start the [Last train note](docs/media/last-train.md) with an entrance banner as its note cover and a reference moodboard of station images, color swatches and notes.
 
-```sh
-npm ci --ignore-scripts
-npm run check
-```
+![Banner and moodboard](docs/media/last-train-note.webp)
 
-Copy `main.js`, `styles.css`, and `manifest.json` into `<vault>/.obsidian/plugins/media-engine/`, then enable Media Engine under Community plugins. Preserve `data.json` when upgrading.
+Open the Moodboard image picker and select two station photos for the lighting reference.
 
-## What it does
+![Selecting reference images](docs/media/picker-standard.webp)
 
-1. **Picture filter** auto-files newly added images into the selected folder, moves them in the vault, and keeps note links. Preview bulk moves.
-2. **Moodboard** groups images, swatches, and notes.
-3. **Carousel** flips through images and video with arrows, dots, or thumbs. Click an image and use Compare to see two photos side by side. It has smoother transitions and 44 px dots on touch screens.
-4. **Video and scene references** support timestamps and short ranges without editing the original. Scene references helps save video clips and frame references.
-5. **Banner** sets a cover for a note.
+For the next shot, Picture filter can file `platform-glass.jpg` from Inbox into Attachments/Last train while the note link still works, and existing images can be previewed before the bulk move.
 
-Block syntax is in [docs/blocks.md](docs/blocks.md).
+![Inbox before filing](docs/media/attachment-before.webp)
 
-Local files work offline. External media wait for Load media by default and connect to the source host when enabled. There are no analytics and no uploads of note text.
+![Filed attachment](docs/media/attachment-after.webp)
 
-## 1.2.3 screenshots
+Build a Carousel from slide images and video, with thumbnails, and compare two angles side by side.
 
-Version 1.2.3 prevents ITS grid callout CSS from clipping an image, including on hover, while preserving the standard theme.
+![Single carousel](docs/media/default-carousel-1.2.3.webp)
 
-![Same test station assets selected in ITS picker](docs/media/its-picker-1.2.3.webp)
-*Same test station assets selected in ITS picker.*
+![Two angles side by side](docs/media/compare-angles.webp)
 
-![Carousel inside ITS grid callout](docs/media/its-carousel-1.2.3.webp)
-*Carousel inside ITS grid callout.*
+Clip the train headlights from 0:05 to 0:09 without editing the original.
 
-![Same carousel in Default theme](docs/media/default-carousel-1.2.3.webp)
-*Same carousel in Default theme.*
+![Headlight playback range](docs/media/headlight-clip.webp) Scene references saves that clip and references frames. See the [clip in action](docs/media/clip-in-action.webp).
 
-These refreshed Obsidian desktop 1.2.3 screenshots use only a test vault and Canary Wharf photo crops, not documentation mockups.
-
-## Example
-
-The [Last train](docs/media/last-train.md) example uses real licensed Canary Wharf images; see [credits](docs/media/credits.md). For a film scene note, pick references, compare camera angles, mark headlights 0:05–0:09, and file the next photo. Older screenshots in the example show other workflows and are not 1.2.3.
-
-Mobile accessible space is tested in Chromium emulation, not in mobile Obsidian ITS QA.
-
-MIT license: [LICENSE](LICENSE).
+Install from the [latest release](https://github.com/whoisyonaa/media-engine/releases/latest): copy main.js, styles.css and manifest.json into `<vault>/.obsidian/plugins/media-engine/`, preserve data.json, then enable Community plugins. For current source, run `npm ci --ignore-scripts` and `npm run check`. Block syntax: [docs/blocks.md](docs/blocks.md). License: [LICENSE](LICENSE). Image credits: [docs/media/credits.md](docs/media/credits.md).
