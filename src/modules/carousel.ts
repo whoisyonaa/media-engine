@@ -16,6 +16,25 @@ const KEYS = [
 ] as const;
 
 const DEFAULT_RATIO = 16 / 9;
+const SLIDE_MS = 420;
+const FADE_MS = 320;
+const LOAD_WAIT_MS = 260;
+const EASING = "cubic-bezier(.22, .61, .36, 1)";
+
+interface MountedSlide {
+  index: number;
+  el: HTMLElement;
+  ready: Promise<void>;
+  dispose: () => void;
+}
+
+interface SlideChange {
+  outgoing: MountedSlide;
+  incoming: MountedSlide;
+  animations: Animation[];
+  timer: number;
+  started: boolean;
+}
 
 interface CarouselConfig {
   fit: "cover" | "contain";
@@ -40,9 +59,11 @@ class CarouselView {
   private hovered = false;
   private destroyed = false;
   private timer = 0;
-  private rendered = -1;
+  private frame: MountedSlide | null = null;
+  private change: SlideChange | null = null;
+  private rebound: Animation | null = null;
+  private dragFraction = 0;
   private closeViewer: () => void = () => undefined;
-  private releaseMedia: () => void = () => undefined;
   private readonly ratios = new Map<number, number>();
   private readonly track: HTMLElement;
   private readonly nearObserver: IntersectionObserver;
@@ -119,7 +140,7 @@ class CarouselView {
     this.nearObserver = new IntersectionObserver((entries) => {
       this.near = entries.some((entry) => entry.isIntersecting);
       if (this.near) {
-        this.draw(false);
+        this.draw();
         this.updateThumbs();
       } else {
         this.clearFrame();
@@ -129,7 +150,7 @@ class CarouselView {
     this.nearObserver.observe(stage);
     this.visibleObserver = new IntersectionObserver((entries) => {
       this.visible = entries.some((entry) => entry.isIntersecting);
-      if (!this.visible) this.track.querySelector("video")?.pause();
+      if (!this.visible) this.track.querySelectorAll("video").forEach((video) => video.pause());
       this.schedule();
     }, { threshold: 0.1 });
     this.visibleObserver.observe(stage);
@@ -150,13 +171,17 @@ class CarouselView {
   }
 
   private readonly motionChanged = (): void => {
-    if (this.motion.matches) this.armed = false;
+    if (this.motion.matches) {
+      this.armed = false;
+      if (this.change) this.finishChange(this.change);
+      this.resetDrag(false);
+    }
     this.updateControls();
     this.schedule();
   };
 
   private fitHeight(): void {
-    if (!this.cfg.autoHeight || !this.stage.clientWidth) return;
+    if (!this.cfg.autoHeight || !this.stage.clientWidth || this.change) return;
     const wanted = this.stage.clientWidth / (this.ratios.get(this.index) ?? DEFAULT_RATIO);
     const next = `${Math.round(Math.min(wanted, this.cfg.maxHeight))}px`;
     if (this.stage.style.height !== next) this.stage.style.height = next;
@@ -193,7 +218,9 @@ class CarouselView {
     });
 
     this.stage.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || this.refs.length < 2 || (event.target as Element).closest(".me-stop-drag, video, iframe, .me-remote-gate")) return;
+      if (event.button !== 0 || !event.isPrimary || this.change || this.refs.length < 2 ||
+        (event.target as Element).closest(".me-stop-drag, video, iframe, .me-remote-gate")) return;
+      this.resetDrag(false);
       this.gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     });
     this.stage.addEventListener("pointermove", (event) => {
@@ -205,48 +232,158 @@ class CarouselView {
         this.gesture = null;
         return;
       }
-      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
       if (!gesture.moved) {
+        if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
         gesture.moved = true;
         this.stage.setPointerCapture(event.pointerId);
+        this.schedule();
       }
-      if (this.cfg.effect === "slide" && !this.motion.matches) this.track.style.transform = `translateX(${clamp(dx * 0.28, -90, 90)}px)`;
+      if (this.cfg.effect !== "slide" || this.motion.matches || !this.frame || !this.stage.clientWidth) return;
+      const target = this.index + (dx > 0 ? -1 : 1);
+      const atEdge = !this.cfg.loop && (target < 0 || target >= this.refs.length);
+      const fraction = dx / this.stage.clientWidth;
+      this.dragFraction = atEdge ? clamp(fraction * .16, -.08, .08) : clamp(fraction, -.4, .4);
+      this.frame.el.style.transform = this.shift(this.dragFraction);
     });
     const finish = (event: PointerEvent) => {
       const gesture = this.gesture;
       if (!gesture || gesture.id !== event.pointerId) return;
       if (event.type === "lostpointercapture" && event.target !== this.stage) return;
       this.gesture = null;
-      this.track.style.removeProperty("transform");
       if (!gesture.moved) return;
-      this.ignoreClickUntil = Date.now() + 230;
+      this.ignoreClickUntil = Date.now() + 420;
       const dx = event.clientX - gesture.x;
-      if (event.type === "pointerup" && Math.abs(dx) > Math.min(90, this.stage.clientWidth * 0.14)) this.step(dx > 0 ? -1 : 1);
-      else this.schedule();
+      const fraction = this.dragFraction;
+      const direction = dx > 0 ? -1 : 1;
+      const target = this.index + direction;
+      const canStep = this.cfg.loop || (target >= 0 && target < this.refs.length);
+      if (event.type === "pointerup" && canStep && Math.abs(dx) >= Math.min(90, this.stage.clientWidth * .14)) {
+        this.step(direction, fraction);
+      } else {
+        this.resetDrag(true);
+        this.schedule();
+      }
     };
     this.stage.addEventListener("pointerup", finish);
     this.stage.addEventListener("pointercancel", finish);
     this.stage.addEventListener("lostpointercapture", finish);
   }
 
-  private clearFrame(): void {
-    this.releaseMedia();
-    this.releaseMedia = () => undefined;
-    this.track.empty();
-    this.rendered = -1;
-
+  private shift(fraction: number): string {
+    return "translateX(" + fraction * 100 + "%)";
   }
 
-  private draw(animate: boolean, direction = 1): void {
-    if (this.rendered === this.index || this.destroyed) return;
-    const hadFocus = this.track.contains(this.stage.ownerDocument.activeElement);
+  private resetDrag(animate: boolean): void {
+    const frame = this.frame?.el;
+    const fraction = this.dragFraction;
+    this.dragFraction = 0;
+    this.rebound?.cancel();
+    this.rebound = null;
+    if (!frame || this.change) return;
+    frame.style.removeProperty("transform");
+    if (!animate || !fraction || this.motion.matches || typeof frame.animate !== "function") return;
+    this.rebound = frame.animate([{ transform: this.shift(fraction) }, { transform: this.shift(0) }], { duration: 200, easing: EASING });
+  }
+
+  private setInteractive(slide: MountedSlide, interactive: boolean): void {
+    slide.el.toggleClass("is-active", interactive);
+    if (interactive) {
+      slide.el.removeAttribute("aria-hidden");
+      slide.el.removeAttribute("inert");
+    } else {
+      slide.el.setAttr("aria-hidden", "true");
+      slide.el.setAttr("inert", "");
+    }
+  }
+
+  private clearFrame(): void {
+    this.resetDrag(false);
+    if (this.change) {
+      const pending = this.change;
+      this.change = null;
+      this.win.clearTimeout(pending.timer);
+      pending.animations.forEach((animation) => animation.cancel());
+      pending.outgoing.dispose();
+    }
+    this.frame?.dispose();
+    this.frame = null;
+  }
+
+  private draw(): void {
+    if (this.frame?.index === this.index || this.destroyed) return;
     this.clearFrame();
-    this.rendered = this.index;
-    const i = this.index;
+    this.frame = this.mount(this.index);
+    this.setInteractive(this.frame, true);
+    this.fitHeight();
+  }
+
+  private transition(direction: number, offset: number): void {
+    const outgoing = this.frame;
+    if (!outgoing || this.motion.matches || typeof outgoing.el.animate !== "function" || direction === 0) {
+      const hadFocus = outgoing?.el.contains(this.stage.ownerDocument.activeElement);
+      this.draw();
+      if (hadFocus) this.stage.focus({ preventScroll: true });
+      return;
+    }
+    if (outgoing.el.contains(this.stage.ownerDocument.activeElement)) this.stage.focus({ preventScroll: true });
+    outgoing.el.querySelector("video")?.pause();
+    const incoming = this.mount(this.index);
+    incoming.el.addClass("is-queued");
+    this.setInteractive(incoming, false);
+    const change: SlideChange = { outgoing, incoming, animations: [], timer: 0, started: false };
+    this.change = change;
+    this.frame = incoming;
+    // Keep the old frame visible while the replacement is decoding. Never wait indefinitely for media.
+    const begin = () => {
+      if (this.change !== change || change.started) return;
+      change.started = true;
+      this.win.clearTimeout(change.timer);
+      if (this.motion.matches) {
+        this.finishChange(change);
+        return;
+      }
+      const slide = this.cfg.effect === "slide";
+      const duration = slide ? SLIDE_MS - Math.round(Math.abs(offset) * 180) : FADE_MS;
+      const timing: KeyframeAnimationOptions = { duration, easing: EASING, fill: "both" };
+      incoming.el.removeClass("is-queued");
+      this.setInteractive(outgoing, false);
+      this.setInteractive(incoming, true);
+      outgoing.el.style.removeProperty("transform");
+      // Two real slides travel a full frame; a drag starts the animation from its current position.
+      const leaving = slide
+        ? [{ transform: this.shift(offset) }, { transform: this.shift(-direction) }]
+        : [{ opacity: 1 }, { opacity: 0 }];
+      const arriving = slide
+        ? [{ transform: this.shift(direction + offset) }, { transform: this.shift(0) }]
+        : [{ opacity: 0 }, { opacity: 1 }];
+      const leave = outgoing.el.animate(leaving, timing);
+      const enter = incoming.el.animate(arriving, timing);
+      change.animations.push(leave, enter);
+      enter.addEventListener("finish", () => this.finishChange(change), { once: true });
+      change.timer = this.win.setTimeout(() => this.finishChange(change), duration + 100);
+    };
+    change.timer = this.win.setTimeout(begin, LOAD_WAIT_MS);
+    incoming.ready.then(begin, begin);
+  }
+
+  private finishChange(change: SlideChange): void {
+    if (this.change !== change) return;
+    this.change = null;
+    this.win.clearTimeout(change.timer);
+    change.animations.forEach((animation) => animation.cancel());
+    change.outgoing.dispose();
+    change.incoming.el.removeClass("is-queued");
+    this.setInteractive(change.incoming, true);
+    this.dragFraction = 0;
+    this.fitHeight();
+    this.schedule();
+  }
+
+  private mount(i: number): MountedSlide {
     const ref = this.refs[i];
-    const slide = this.track.createDiv({ cls: "me-slide is-active", attr: { "data-index": String(i), role: "group", "aria-label": t("car.position", { n: i + 1, total: this.refs.length }) } });
-    slide.dataset.direction = direction < 0 ? "back" : "forward";
-    if (animate && !this.motion.matches) slide.addClass("is-entering");
+    const slide = this.track.createDiv({ cls: "me-slide", attr: { "data-index": String(i), role: "group", "aria-label": t("car.position", { n: i + 1, total: this.refs.length }) } });
+    let markReady: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => { markReady = resolve; });
     const name = mediaLabel(ref);
     let surface: HTMLElement | null = null;
     const clearResource = () => {
@@ -269,9 +406,14 @@ class CarouselView {
           : slide.createDiv({ cls: "me-car-image" });
         const img = surface.createEl("img", { attr: { alt: canOpen ? "" : name, decoding: "async", draggable: "false" } });
         img.style.objectFit = this.cfg.fit;
-        img.addEventListener("load", () => this.learnRatio(i, img.naturalWidth, img.naturalHeight), { once: true });
+        img.addEventListener("load", () => {
+          this.learnRatio(i, img.naturalWidth, img.naturalHeight);
+          if (typeof img.decode === "function") img.decode().then(markReady, markReady);
+          else markReady();
+        }, { once: true });
         img.addEventListener("error", () => {
           clearResource();
+          markReady();
           slide.createDiv({ cls: "me-empty", text: t("media.loadError", { name }) });
         }, { once: true });
         img.src = ref.src;
@@ -287,7 +429,10 @@ class CarouselView {
         surface = slide.createDiv({ cls: "me-car-video" });
         const video = surface.createEl("video", { attr: { controls: "", playsinline: "", preload: "metadata", "aria-label": name } });
         video.style.objectFit = this.cfg.fit;
-        video.addEventListener("loadedmetadata", () => this.learnRatio(i, video.videoWidth, video.videoHeight), { once: true });
+        video.addEventListener("loadedmetadata", () => {
+          this.learnRatio(i, video.videoWidth, video.videoHeight);
+          markReady();
+        }, { once: true });
         video.addEventListener("play", () => {
           this.armed = false;
           this.updateControls();
@@ -299,17 +444,18 @@ class CarouselView {
         }, { once: true });
         video.src = ref.src;
       } else {
+        markReady();
         surface = slide.createDiv({ cls: "me-empty", text: t(ref.missingReason === "not-media" ? "media.notMedia" : "missing", { name }) });
       }
     };
 
-    if (ref.remote) this.releaseMedia = this.plugin.remote.mount(slide, ref.src, load, { onRevoke: clearResource });
-    else {
-      load();
-      this.releaseMedia = clearResource;
-    }
-    if (hadFocus) this.stage.focus({ preventScroll: true });
-    this.fitHeight();
+    // The consent placeholder itself is ready; the user may choose to load an external resource later.
+    let release = clearResource;
+    if (ref.remote) {
+      release = this.plugin.remote.mount(slide, ref.src, load, { onRevoke: clearResource });
+      markReady();
+    } else load();
+    return { index: i, el: slide, ready, dispose: () => { release(); slide.remove(); } };
   }
 
   private updateThumbs(): void {
@@ -370,16 +516,22 @@ class CarouselView {
     }
   }
 
-  private step(direction: number): void {
+  private step(direction: number, offset = 0): void {
     const n = this.refs.length;
     const target = this.index + direction;
-    this.goTo(this.cfg.loop ? (target + n) % n : clamp(target, 0, n - 1), true, direction);
+    this.goTo(this.cfg.loop ? (target + n) % n : clamp(target, 0, n - 1), true, direction, offset);
   }
 
-  private goTo(index: number, manual: boolean, direction = Math.sign(index - this.index)): void {
-    this.index = clamp(Math.floor(index), 0, this.refs.length - 1);
+  private goTo(index: number, manual: boolean, direction = Math.sign(index - this.index), offset = 0): void {
+    if (this.destroyed || this.change || this.gesture?.moved) return;
+    const next = clamp(Math.floor(index), 0, this.refs.length - 1);
     if (manual) this.armed = false;
-    if (this.near || manual) this.draw(true, direction);
+    if (next !== this.index) {
+      this.rebound?.cancel();
+      this.rebound = null;
+      this.index = next;
+      if (this.near || manual) this.transition(direction, offset);
+    } else this.resetDrag(true);
     this.updateControls();
     this.updateThumbs();
     this.schedule();
@@ -387,7 +539,7 @@ class CarouselView {
 
   private schedule(): void {
     this.win.clearTimeout(this.timer);
-    if (!this.armed || !this.visible || this.hovered || this.gesture?.moved || this.destroyed || this.refs.length < 2) return;
+    if (!this.armed || !this.visible || this.hovered || this.gesture?.moved || this.change || this.destroyed || this.refs.length < 2) return;
     if (!this.cfg.loop && this.index === this.refs.length - 1) {
       this.armed = false;
       this.updateControls();

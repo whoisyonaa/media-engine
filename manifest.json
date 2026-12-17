@@ -1,7 +1,7 @@
 {
   "id": "media-engine",
   "name": "Media Engine",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "minAppVersion": "1.8.7",
   "description": "Sort new images automatically. Add moodboards, carousels, banners, and video clips to your notes.",
   "author": "whoisyona",
